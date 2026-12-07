@@ -44,7 +44,8 @@ struct SbHook;
 fn id_part(resource: &Value, key: &str) -> String {
     let id = resource["id"].as_str().unwrap_or("");
     let parts: Vec<&str> = id.split('/').collect();
-    parts.iter().position(|p| p.eq_ignore_ascii_case(key)).and_then(|i| parts.get(i + 1)).unwrap_or(&"").to_string()
+    // The last match: `subscriptions` is also the ARM subscription segment.
+    parts.iter().rposition(|p| p.eq_ignore_ascii_case(key)).and_then(|i| parts.get(i + 1)).unwrap_or(&"").to_string()
 }
 
 fn leaf(resource: &Value) -> String {
@@ -298,6 +299,20 @@ impl ResourceProviderHook for SbHook {
             }
             _ => Ok(()),
         }
+    }
+
+    fn default_children(&self, _ctx: &ArmContext<'_>, t: &str, resource: &Value) -> Vec<Value> {
+        if t != NAMESPACES {
+            return vec![];
+        }
+        let id = resource["id"].as_str().unwrap_or("");
+        vec![json!({
+            "id": format!("{id}/authorizationRules/{ROOT_RULE}"),
+            "name": ROOT_RULE,
+            "type": "Microsoft.ServiceBus/namespaces/authorizationRules",
+            "location": resource["location"].clone(),
+            "properties": { "rights": ["Listen", "Manage", "Send"] },
+        })]
     }
 
     fn on_delete(&self, ctx: &ArmContext<'_>, t: &str, resource: &Value) -> Result<(), ArmError> {

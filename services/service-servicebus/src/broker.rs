@@ -94,6 +94,14 @@ fn ticks(ms: i64) -> i64 {
     ms * 10_000 + DOTNET_EPOCH_TICKS
 }
 
+/// The entity a token audience or signed resource grants access to, lowercase:
+/// sub-queues and nodes (`q/$DeadLetterQueue`, `q/$management`) grant their entity.
+fn granted_path(uri: &str) -> String {
+    let raw = node_of(uri);
+    let raw = raw.strip_suffix("/$management").or_else(|| raw.strip_suffix("/$cbs")).unwrap_or(&raw).to_string();
+    Addr::parse(&raw).map(|a| a.path()).unwrap_or(raw).to_ascii_lowercase()
+}
+
 /// Strip `amqps://host/` and a trailing `/$management` / `/$cbs`.
 fn node_of(address: &str) -> String {
     crate::store::entity_name_from_uri(address)
@@ -132,7 +140,9 @@ impl SbConn {
         let audience = req.app_property("name").and_then(Value::as_str).unwrap_or("").to_string();
         let kind = req.app_property("type").and_then(Value::as_str).unwrap_or("").to_string();
         let token = req.body_value().as_str().unwrap_or("").to_string();
-        let path = node_of(&audience).to_ascii_lowercase();
+        // Audiences may name a sub-queue or a node (`q/$DeadLetterQueue`, `q/$management`):
+        // what they grant is the entity.
+        let path = granted_path(&audience);
         if self.namespace.is_none() {
             if let Some(ns) = audience.split_once("://").and_then(|(_, r)| namespace_from_host(r.split('/').next().unwrap_or(""))) {
                 self.namespace = Some(ns);
@@ -159,7 +169,7 @@ impl SbConn {
             Ok(grant) => {
                 let expires = token.split("se=").nth(1).and_then(|s| s.split('&').next()).and_then(|s| s.parse::<i64>().ok()).map(|s| s * 1000).unwrap_or(i64::MAX);
                 // The token's own resource bounds what it covers.
-                let signed = node_of(&grant.resource).to_ascii_lowercase();
+                let signed = granted_path(&grant.resource);
                 let path = if signed.is_empty() || path.starts_with(&signed) { path } else { signed };
                 self.tokens.push(Token { path, expires, rights: grant.rights, scope: grant.scope });
                 (202, "Accepted".into())
@@ -186,6 +196,7 @@ impl SbConn {
         candidates.first().map(|(id, _)| **id)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn respond(&mut self, node: &str, req: &Message, status: i32, description: &str, condition: Option<&str>, body: Value, cbs: bool) {
         let mut resp = Message::with_value(body);
         resp.properties.set_correlation_id(req.properties.message_id().clone());
@@ -676,8 +687,9 @@ impl Handler for SbConn {
         let token = Uuid::from_bytes_le(bytes);
         let how = match outcome? {
             Outcome::Accepted => Settle::Complete,
-            Outcome::Released => Settle::Abandon(vec![]),
+            Outcome::Released => Settle::Release,
             Outcome::Modified { undeliverable_here: true, annotations, .. } => Settle::Defer(annotations),
+            Outcome::Modified { delivery_failed: false, annotations, .. } if annotations.is_empty() => Settle::Release,
             Outcome::Modified { annotations, .. } => Settle::Abandon(annotations),
             Outcome::Rejected(err) => {
                 let info = err.as_ref().map(|e| e.info.clone()).unwrap_or_default();
@@ -685,6 +697,8 @@ impl Handler for SbConn {
                 Settle::DeadLetter { reason: get("DeadLetterReason"), description: get("DeadLetterErrorDescription").or_else(|| err.as_ref().map(|e| e.description.clone()).filter(|d| !d.is_empty())), properties: vec![] }
             }
         };
+        // A successful dead-letter is confirmed as `rejected` without an error.
+        let confirm = matches!(how, Settle::DeadLetter { .. }).then_some(Outcome::Rejected(None));
         let result = self.with_state(|st, ns| {
             let path = addr.path();
             let r = st.ns(ns).store_entity(&addr).and_then(|e| e.store.settle(&e.desc, token, how, &path));
@@ -692,7 +706,7 @@ impl Handler for SbConn {
             r
         });
         match result {
-            Ok(()) => None,
+            Ok(()) => confirm,
             Err(e) => Some(Outcome::Rejected(Some(amqp_err(e)))),
         }
     }

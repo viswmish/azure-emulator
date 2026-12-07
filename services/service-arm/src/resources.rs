@@ -316,6 +316,18 @@ pub fn put(ctx: &ArmContext<'_>, rp: &ResourcePath, body: Value, version: &str) 
     }
     let st = state(ctx.engine);
     st.lock().resources.insert(id.to_ascii_lowercase(), resource.clone());
+    if existing.is_none() {
+        for hook in hooks_for(ctx.engine, &full) {
+            for mut child in hook.default_children(ctx, &full, &resource) {
+                let child_type = child["type"].as_str().unwrap_or("").to_ascii_lowercase();
+                let child_id = child["id"].as_str().unwrap_or("").to_ascii_lowercase();
+                for h in hooks_for(ctx.engine, &child_type) {
+                    h.on_put(ctx, &child_type, &mut child, None)?;
+                }
+                st.lock().resources.insert(child_id, child);
+            }
+        }
+    }
     Ok((resource, existing.is_none()))
 }
 

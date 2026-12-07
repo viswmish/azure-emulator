@@ -129,6 +129,13 @@ pub trait ResourceProviderHook: Send + Sync {
         Ok(())
     }
 
+    /// Child resources Azure creates along with a new resource (a Service Bus
+    /// namespace's `RootManageSharedAccessKey` rule): full resources with `id`,
+    /// `name` and `type`. Each is stored after its own `on_put`.
+    fn default_children(&self, _ctx: &ArmContext<'_>, _resource_type: &str, _resource: &Value) -> Vec<Value> {
+        vec![]
+    }
+
     /// Refresh a resource as it is read (dynamic properties such as counts).
     fn on_get(&self, _ctx: &ArmContext<'_>, _resource_type: &str, _resource: &mut Value) {}
 

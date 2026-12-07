@@ -52,11 +52,9 @@ impl AmqpError {
         AmqpError { condition: condition.into(), description: description.into(), info: vec![] }
     }
     pub fn to_value(&self) -> Value {
-        let mut f = vec![Value::sym(&self.condition), Value::String(self.description.clone())];
-        if !self.info.is_empty() {
-            f.push(Value::Map(self.info.clone()));
-        }
-        Value::described(ERROR, Value::List(f))
+        // Some clients index all three fields, so `info` is always written.
+        let info = if self.info.is_empty() { Value::Null } else { Value::Map(self.info.clone()) };
+        Value::described(ERROR, Value::List(vec![Value::sym(&self.condition), Value::String(self.description.clone()), info]))
     }
     fn from_value(v: &Value) -> Option<AmqpError> {
         if v.is_null() {

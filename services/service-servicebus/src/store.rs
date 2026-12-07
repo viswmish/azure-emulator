@@ -320,6 +320,8 @@ pub enum ReceiveMode {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Settle {
     Complete,
+    /// Give the message back without counting a delivery (AMQP `released`).
+    Release,
     Abandon(Vec<(Value, Value)>),
     Defer(Vec<(Value, Value)>),
     DeadLetter { reason: Option<String>, description: Option<String>, properties: Vec<(Value, Value)> },
@@ -460,6 +462,9 @@ impl MsgStore {
         match how {
             Settle::Complete => {
                 q.remove(&seq);
+            }
+            Settle::Release => {
+                q.get_mut(&seq).expect("found").lock = None;
             }
             Settle::Abandon(props) => {
                 let s = q.get_mut(&seq).expect("found");
