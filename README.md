@@ -9,6 +9,8 @@ templates can then run against your machine instead of the cloud.
 > Python SDK test suites; Event Grid, embedded mode and CI are still to come.
 > See [Known gaps](#known-gaps).
 
+New here? The [tutorial](docs/TUTORIAL.md) walks through every service step by step.
+
 ## What it emulates
 
 | Area | What you get |
