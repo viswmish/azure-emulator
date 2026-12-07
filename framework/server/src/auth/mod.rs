@@ -247,7 +247,7 @@ impl Authenticator {
                 ))
             }
             RouteKey::EventGrid => {
-                if req.h("aeg-sas-key").is_some() || req.h("aeg-sas-token").is_some() || scheme == "SharedAccessSignature" {
+                if req.h("aeg-sas-key").is_some() || req.h("aeg-sas-token").is_some() || scheme == "SharedAccessSignature" || scheme == "SharedAccessKey" {
                     return other::verify_eventgrid(&req.headers, &req.resource(), keys).map(|_| Identity::EventGridKey);
                 }
                 Err(AuthFailure::missing(StatusCode::UNAUTHORIZED, "Unauthorized", "The request is not authenticated."))

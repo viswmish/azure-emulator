@@ -184,7 +184,11 @@ pub fn verify_servicebus_token(token: &str, namespace: &str, keys: &KeyDirectory
 pub fn verify_eventgrid(headers: &HeaderMap, topic: &str, keys: &KeyDirectory) -> Result<(), AuthFailure> {
     let unauthorized = |msg: &str| AuthFailure::new(StatusCode::UNAUTHORIZED, "Unauthorized", msg);
     let entries = keys.keys(KeyKind::EventGrid, topic);
-    let key = hv(headers, "aeg-sas-key");
+    // Topics take `aeg-sas-key`; namespace topics `Authorization: SharedAccessKey <key>`.
+    let key = match hv(headers, "aeg-sas-key") {
+        "" => hv(headers, "authorization").strip_prefix("SharedAccessKey ").unwrap_or("").trim(),
+        k => k,
+    };
     if !key.is_empty() {
         return if entries.iter().any(|e| same_secret(e.value.as_bytes(), key.as_bytes())) {
             Ok(())

@@ -218,9 +218,11 @@ fn route_by_host(host: &str) -> Option<Route> {
     }
     for (i, label) in labels.iter().enumerate().skip(1) {
         if let Some(key) = service_from_label(label) {
+            // Event Grid hosts carry a region label: `topic.eastus-1.eventgrid.azure.net`.
+            let resource = if key == RouteKey::EventGrid { labels[0].to_string() } else { labels[..i].join(".") };
             return Some(Route {
                 key,
-                resource: Some(labels[..i].join(".")),
+                resource: Some(resource),
                 prefix: String::new(),
                 host_style: true,
             });
@@ -265,6 +267,10 @@ fn route_by_path(
     let auth_lower = auth.to_ascii_lowercase();
     let api_version = q("api-version").unwrap_or("");
 
+    // Path-style Event Grid on the main endpoint: `/eventgrid/{topic|namespace}/...`.
+    if seg0 == "eventgrid" && segs.len() >= 2 {
+        return Route { key: RouteKey::EventGrid, resource: Some(segs[1].to_string()), prefix: format!("/{}/{}", segs[0], segs[1]), host_style: false };
+    }
     if seg0 == "metadata" && seg1 == "identity" || seg0 == "msi" {
         return Route::new(RouteKey::Imds);
     }
@@ -373,6 +379,9 @@ mod tests {
         assert_eq!(r("s.azconfig.io", Method::GET, "/kv", &[]).key, RouteKey::AppConfig);
         assert_eq!(r("management.azure.com", Method::GET, "/subscriptions", &[]).key, RouteKey::Arm);
         assert_eq!(r("t1.eastus-1.eventgrid.azure.net", Method::POST, "/api/events", &[]).key, RouteKey::EventGrid);
+        assert_eq!(r("t1.eastus-1.eventgrid.azure.net", Method::POST, "/api/events", &[]).resource.as_deref(), Some("t1"));
+        let path_style = r("127.0.0.1:9298", Method::POST, "/eventgrid/t1/api/events", &[]);
+        assert_eq!((path_style.key, path_style.resource.as_deref(), path_style.prefix.as_str()), (RouteKey::EventGrid, Some("t1"), "/eventgrid/t1"));
         assert_eq!(r("acct.blob.localhost:9298", Method::GET, "/c", &[]).resource.as_deref(), Some("acct"));
     }
 

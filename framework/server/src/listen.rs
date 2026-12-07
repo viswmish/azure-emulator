@@ -381,6 +381,7 @@ pub fn write_credentials_file(router: &MultiServiceRouter, port: u16) -> Option<
 
 /// Serve until Ctrl-C / SIGTERM or the idle timeout.
 pub async fn serve_until_shutdown(router: Arc<MultiServiceRouter>, settings: Settings) -> Result<(), String> {
+    crate::internal::set_router(&router);
     let ctx = ServeContext::new(router.clone());
     let (bound, listeners) = bind_all(&ctx, &settings)
         .await

@@ -258,7 +258,71 @@ pub fn handle(svc: &Service, req: &ServiceRequest, account: &str, container: &st
             return Err(not_found_container());
         }
     }
-    match (&m, comp) {
+    // What a deleted blob was, for its BlobDeleted event.
+    let before_delete = (m == Method::DELETE && comp.is_none() && !req.has_q("snapshot"))
+        .then(|| with_blob(svc, req, account, container, name, |b| Ok(event_facts(b))).ok())
+        .flatten();
+    let result = dispatch_blob(svc, req, account, container, name, comp, &m);
+    if result.is_ok() {
+        let api = match (&m, comp) {
+            (&Method::PUT, None) if req.h("x-ms-copy-source").is_some() => Some(if req.h("x-ms-blob-type").is_some() { "PutBlobFromUrl" } else { "CopyBlob" }),
+            (&Method::PUT, None) => Some("PutBlob"),
+            (&Method::PUT, Some("blocklist")) => Some("PutBlockList"),
+            (&Method::DELETE, None) if before_delete.is_some() => Some("DeleteBlob"),
+            _ => None,
+        };
+        if let Some(api) = api {
+            let facts = if api == "DeleteBlob" { before_delete } else { with_blob(svc, req, account, container, name, |b| Ok(event_facts(b))).ok() };
+            if let Some(facts) = facts {
+                publish_blob_event(svc, req, account, container, name, api, facts);
+            }
+        }
+    }
+    result
+}
+
+/// (content type, size, blob type, etag) of a blob, for its events.
+fn event_facts(b: &Blob) -> (String, u64, &'static str, String) {
+    let kind = match b.kind.as_str() {
+        "BlockBlob" => "BlockBlob",
+        "PageBlob" => "PageBlob",
+        _ => "AppendBlob",
+    };
+    (b.http.content_type.clone().unwrap_or_else(|| "application/octet-stream".into()), b.size(), kind, b.etag.clone())
+}
+
+/// Announce `Microsoft.Storage.BlobCreated` / `BlobDeleted` to Event Grid.
+fn publish_blob_event(svc: &Service, req: &ServiceRequest, account: &str, container: &str, name: &str, api: &str, facts: (String, u64, &'static str, String)) {
+    let (content_type, size, blob_type, etag) = facts;
+    let created = api != "DeleteBlob";
+    let mut data = serde_json::json!({
+        "api": api,
+        "clientRequestId": req.h("x-ms-client-request-id").unwrap_or(""),
+        "requestId": req.request_id,
+        "contentType": content_type,
+        "blobType": blob_type,
+        "url": format!("https://{account}.blob.core.windows.net/{container}/{name}"),
+        "sequencer": format!("{:032x}", chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)),
+        "storageDiagnostics": { "batchId": uuid::Uuid::new_v4().to_string() },
+    });
+    if created {
+        data["eTag"] = serde_json::json!(etag);
+        data["contentLength"] = serde_json::json!(size);
+    }
+    let event = serde_json::json!({
+        "subject": format!("/blobServices/default/containers/{container}/blobs/{name}"),
+        "eventType": if created { "Microsoft.Storage.BlobCreated" } else { "Microsoft.Storage.BlobDeleted" },
+        "id": uuid::Uuid::new_v4().to_string(),
+        "eventTime": emulator_server::util::iso8601(chrono::Utc::now()),
+        "data": data,
+        "dataVersion": "",
+        "metadataVersion": "1",
+    });
+    emulator_server::internal::publish_system_event(&svc.engine, "microsoft.storage/storageaccounts", account, event);
+}
+
+fn dispatch_blob(svc: &Service, req: &ServiceRequest, account: &str, container: &str, name: &str, comp: Option<&str>, m: &Method) -> Result<Response> {
+    match (m, comp) {
         (&Method::GET | &Method::HEAD, None) => get_blob(svc, req, account, container, name),
         (&Method::GET | &Method::HEAD, Some("metadata")) => with_blob(svc, req, account, container, name, |b| {
             check_read_lease(req, b)?;

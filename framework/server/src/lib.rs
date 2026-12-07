@@ -27,6 +27,7 @@ pub mod auth;
 pub mod cli;
 pub mod config;
 pub mod errors;
+pub mod internal;
 pub mod keys;
 pub mod listen;
 pub mod router;

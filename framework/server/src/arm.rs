@@ -95,6 +95,10 @@ impl ArmContext<'_> {
         if let Some(port) = compat {
             return format!("http://127.0.0.1:{port}/{name}/");
         }
+        if label == "eventgrid" {
+            // Path style needs no DNS: `https://127.0.0.1:9298/eventgrid/{name}/`.
+            return format!("https://{}/eventgrid/{name}/", ep.main_authority);
+        }
         let port = ep.main_authority.rsplit(':').next().unwrap_or("9298").to_string();
         format!("https://{name}.{label}.localhost:{port}/")
     }

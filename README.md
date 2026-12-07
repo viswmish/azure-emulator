@@ -6,7 +6,7 @@ planes for the most-used services. Unmodified Azure SDKs, the Azure CLI and ARM
 templates can then run against your machine instead of the cloud.
 
 > **Status:** early development. The services in the table below pass their
-> Python SDK test suites; Event Grid, embedded mode and CI are still to come.
+> Python SDK test suites; embedded mode and CI are still to come.
 > See [Known gaps](#known-gaps).
 
 New here? The [tutorial](docs/TUTORIAL.md) walks through every service step by step.
@@ -23,10 +23,11 @@ New here? The [tutorial](docs/TUTORIAL.md) walks through every service step by s
 | **Key Vault** | Secrets; keys with real cryptography (RSA, EC, oct: encrypt/decrypt, wrap/unwrap, sign/verify, rotation); certificates (self-signed issuance, CSR and merge, PEM/PFX import, policies, contacts, issuers); soft delete, recover, purge, backup and restore. |
 | **App Configuration** | Key-values with labels, filters, paging, `$select`, ETags, locks, revisions, point-in-time reads, snapshots, sync tokens, HMAC and Entra auth. |
 | **Cosmos DB (NoSQL)** | Databases, containers and items; a full NoSQL query engine (joins, subqueries, aggregates, `GROUP BY`, `ORDER BY`, `OFFSET`/`LIMIT`, built-in functions); patch, transactional batch, change feed, TTL, unique keys, hierarchical partition keys, throughput (manual and autoscale), users and permissions. |
+| **Event Grid** | Custom topics and domains taking the Event Grid schema, CloudEvents 1.0 or a custom schema; event subscriptions with event-type, subject and advanced filters; push delivery to webhooks (with the validation handshake), Storage queues and Service Bus queues and topics, with Azure's retry rules and dead-lettering to blobs; system topics for Blob Storage events (`BlobCreated`, `BlobDeleted`); namespace topics with pull delivery (receive, acknowledge, release, reject, renew lock). |
 | **Service Bus** | Over **AMQP 1.0**, as the SDKs use it: queues, topics and subscriptions with SQL and correlation rules and rule actions, peek-lock and receive-and-delete, complete / abandon / defer / dead-letter, lock renewal and expiry, sessions with state, scheduling, duplicate detection, forwarding, TTL dead-lettering. The ATOM management API (`ServiceBusAdministrationClient`) and REST messaging are also served. |
 
 Provider hooks make ARM resources real: a storage account, vault, App Configuration
-store, Cosmos DB account or Service Bus namespace created through ARM (SDK, CLI or
+store, Cosmos DB account, Service Bus namespace or Event Grid topic created through ARM (SDK, CLI or
 template) gets endpoints that lead back to the emulator, plus working keys,
 `listKeys`, `regenerateKey` and `checkNameAvailability`. Its child resources
 (containers, secrets, key-values, databases, queues, rules) exist in the data plane.
@@ -98,6 +99,11 @@ Examples:
 # Cosmos DB
 CosmosClient("https://localhost:8081/", credential="C2y6yDjf5/R+ob0N8A7Cgv30VRDJIWEHLM+4QDU5DE2nQ9nDuVTqobD4b8mGGyPMbIZnqyMsEcaGQy67XIw/Jw==")
 
+# Event Grid: a topic created through ARM reports its endpoint, e.g.
+# https://127.0.0.1:9298/eventgrid/mytopic/api/events (or, in proxy mode,
+# https://mytopic.eastus-1.eventgrid.azure.net/api/events); use it with a key from listKeys
+EventGridPublisherClient("https://127.0.0.1:9298/eventgrid/mytopic/api/events", AzureKeyCredential(key))
+
 # Service Bus: the same connection string Microsoft's Service Bus emulator uses
 "Endpoint=sb://localhost;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;"
 # or, for both ServiceBusClient and ServiceBusAdministrationClient, the main port:
@@ -164,7 +170,7 @@ framework/server       HTTPS/HTTP server, proxy mode, TLS and CA, routing, auth,
 framework/storage      code shared by the storage services
 framework/amqp         AMQP 1.0 server engine: codec, framing, SASL, links, WebSocket
 services/service-*     one crate per service (identity, arm, blob, queue, table,
-                       keyvault, appconfig, cosmos, servicebus)
+                       keyvault, appconfig, cosmos, servicebus, eventgrid)
 tools/spec-catalog     generates the ARM resource-type catalog from azure-rest-api-specs
 tools/render-router.py regenerates the router's service list from services/*
 ```
@@ -194,7 +200,7 @@ cargo clippy
 
 Not yet implemented, or emulated only in part:
 
-- **Event Grid** (the routing exists; the service does not yet)
+- **Event Grid**: Event Hubs, Azure Functions and Relay destinations, push delivery from namespace topics, MQTT, partner topics, and the manual (validation URL) webhook handshake; system events come from Blob Storage only. Unlike Azure, webhooks may use `http://` and self-signed certificates, so local test servers work
 - **Embedded mode** (running the emulator in-process from tests) and a CI workflow
 - **RBAC**: role assignments are stored, but data-plane access is not checked against them; Key Vault access policies likewise
 - **Blob Storage**: versioning, soft delete, and copying from external URLs; Data Lake (hierarchical namespace) and Azure Files

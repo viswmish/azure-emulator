@@ -3,14 +3,15 @@
 This tutorial walks you through the Azure Emulator from first start to a working
 multi-service setup. You will create infrastructure through Azure Resource Manager,
 store files and messages, keep secrets in Key Vault, read configuration, query a
-Cosmos DB database, pass messages through Service Bus, and deploy an ARM template.
+Cosmos DB database, pass messages through Service Bus, route events with Event
+Grid, and deploy an ARM template.
 Everything runs on your machine, and nothing reaches the real Azure cloud.
 
 Every chapter uses the official Azure SDKs for Python, unmodified. The same code
 would run against real Azure; only the environment variables you set in chapter 2
 point it at the emulator.
 
-**Time:** about 45 minutes for the whole tutorial. Each chapter after chapter 3
+**Time:** about 50 minutes for the whole tutorial. Each chapter after chapter 3
 stands on its own, so you can skip to the services you care about.
 
 ## Contents
@@ -26,10 +27,11 @@ stands on its own, so you can skip to the services you care about.
 9. [App Configuration](#9-app-configuration)
 10. [Cosmos DB](#10-cosmos-db)
 11. [Service Bus](#11-service-bus)
-12. [Deploy an ARM template](#12-deploy-an-arm-template)
-13. [Reset, configure and control the emulator](#13-reset-configure-and-control-the-emulator)
-14. [Troubleshooting](#14-troubleshooting)
-15. [Where to go next](#15-where-to-go-next)
+12. [Event Grid](#12-event-grid)
+13. [Deploy an ARM template](#13-deploy-an-arm-template)
+14. [Reset, configure and control the emulator](#14-reset-configure-and-control-the-emulator)
+15. [Troubleshooting](#15-troubleshooting)
+16. [Where to go next](#16-where-to-go-next)
 
 ## Before you start
 
@@ -80,7 +82,7 @@ Azure Emulator is ready.
   Cosmos DB        port 8081 (compatibility)
   AMQP             port 5672 (compatibility)
   AMQP (TLS)       port 5671 (compatibility)
-  Services:        appconfig, arm, blob, cosmos, identity, keyvault, queue, servicebus, table
+  Services:        appconfig, arm, blob, cosmos, eventgrid, identity, keyvault, queue, servicebus, table
   Usage stats:     on (kept locally, never transmitted; -t off to disable)
   Admin:           GET /__admin/health, /__admin/info
 ```
@@ -142,7 +144,7 @@ curl -s --cacert "$REQUESTS_CA_BUNDLE" https://127.0.0.1:9298/__admin/health
 Expected:
 
 ```json
-{"status":"healthy","services":["appconfig","arm","blob","cosmos","identity","keyvault","queue","servicebus","table"]}
+{"status":"healthy","services":["appconfig","arm","blob","cosmos","eventgrid","identity","keyvault","queue","servicebus","table"]}
 ```
 
 ## 3. Your first calls with curl
@@ -228,9 +230,9 @@ python3 -m venv .venv
 
 ```bash
 pip install azure-identity azure-mgmt-resource azure-mgmt-resource-deployments azure-mgmt-storage \
-  azure-mgmt-keyvault azure-mgmt-appconfiguration azure-storage-blob azure-storage-queue \
-  azure-data-tables azure-keyvault-secrets azure-keyvault-keys azure-keyvault-certificates \
-  azure-appconfiguration azure-cosmos azure-servicebus
+  azure-mgmt-keyvault azure-mgmt-appconfiguration azure-mgmt-eventgrid azure-storage-blob \
+  azure-storage-queue azure-data-tables azure-keyvault-secrets azure-keyvault-keys \
+  azure-keyvault-certificates azure-appconfiguration azure-cosmos azure-servicebus azure-eventgrid
 ```
 
 Create a folder for the scripts. Run every script from the terminal where you loaded
@@ -686,13 +688,118 @@ Try it yourself:
   arrive, and `receiver.session.set_state(...)` stores state for that session.
 - **Scheduling:** `sender.schedule_messages(msg, when)` holds a message until `when`.
 
-## 12. Deploy an ARM template
+## 12. Event Grid
+
+Event Grid routes events from publishers to subscribers. Here you create a custom topic
+whose subscription forwards only large orders to a Storage queue. You also subscribe
+to the storage account's own events, so a blob upload lands in a second queue. Both
+queues are in the storage account from chapter 5.
+
+Save as `08_eventgrid.py`:
+
+```python
+import os, json, time, base64
+from azure.identity import DefaultAzureCredential
+from azure.core.credentials import AzureKeyCredential
+from azure.mgmt.eventgrid import EventGridManagementClient
+from azure.mgmt.storage import StorageManagementClient
+from azure.eventgrid import EventGridPublisherClient, EventGridEvent
+from azure.storage.queue import QueueClient
+from azure.storage.blob import BlobServiceClient
+
+cred = DefaultAzureCredential()
+sub = os.environ["AZURE_SUBSCRIPTION_ID"]
+grid = EventGridManagementClient(cred, sub)
+account_id = StorageManagementClient(cred, sub).storage_accounts.get_properties("tutorial-rg", "tutorialstore").id
+
+# Two queues in the storage account from chapter 5 receive the events.
+for name in ["orders", "uploads"]:
+    QueueClient("https://tutorialstore.queue.core.windows.net", name, credential=cred).create_queue()
+
+# A custom topic, with a subscription that only takes large orders.
+topic = grid.topics.begin_create_or_update("tutorial-rg", "tutorial-topic", {"location": "eastus"}).result()
+print("Topic endpoint:", topic.endpoint)
+grid.event_subscriptions.begin_create_or_update(topic.id, "big-orders", {"properties": {
+    "destination": {"endpointType": "StorageQueue",
+                    "properties": {"resourceId": account_id, "queueName": "orders"}},
+    "filter": {"includedEventTypes": ["Order.Placed"],
+               "advancedFilters": [{"operatorType": "NumberGreaterThan", "key": "data.total", "value": 100}]},
+}}).result()
+
+key = grid.topics.list_shared_access_keys("tutorial-rg", "tutorial-topic").key1
+publisher = EventGridPublisherClient(topic.endpoint, AzureKeyCredential(key))
+publisher.send([
+    EventGridEvent(subject="/orders/1", event_type="Order.Placed", data={"total": 250}, data_version="1.0"),
+    EventGridEvent(subject="/orders/2", event_type="Order.Placed", data={"total": 20}, data_version="1.0"),
+    EventGridEvent(subject="/orders/1", event_type="Order.Shipped", data={"total": 250}, data_version="1.0"),
+])
+
+# A system topic on the storage account: blob uploads raise events.
+grid.system_topics.begin_create_or_update("tutorial-rg", "tutorial-storage-events", {
+    "location": "eastus", "properties": {"source": account_id, "topicType": "Microsoft.Storage.StorageAccounts"}}).result()
+grid.system_topic_event_subscriptions.begin_create_or_update("tutorial-rg", "tutorial-storage-events", "new-blobs", {"properties": {
+    "destination": {"endpointType": "StorageQueue", "properties": {"resourceId": account_id, "queueName": "uploads"}},
+    "filter": {"includedEventTypes": ["Microsoft.Storage.BlobCreated"]},
+}}).result()
+BlobServiceClient("https://tutorialstore.blob.core.windows.net", credential=cred) \
+    .get_container_client("docs").upload_blob("report.txt", b"quarterly numbers", overwrite=True)
+
+time.sleep(2)  # delivery is asynchronous
+for name in ["orders", "uploads"]:
+    queue = QueueClient("https://tutorialstore.queue.core.windows.net", name, credential=cred)
+    for msg in queue.receive_messages():
+        event = json.loads(base64.b64decode(msg.content))
+        print(f"{name}: {event['eventType']} {event['subject']}")
+        queue.delete_message(msg)
+```
+
+```bash
+python 08_eventgrid.py
+```
+
+Expected output:
+
+```text
+Topic endpoint: https://tutorial-topic.eastus-1.eventgrid.azure.net/api/events
+orders: Order.Placed /orders/1
+uploads: Microsoft.Storage.BlobCreated /blobServices/default/containers/docs/blobs/report.txt
+```
+
+What happened:
+
+- Of the three events published, only one passed the subscription's filter: an
+  `Order.Placed` event with `data.total` above 100.
+- Event Grid delivered it into the `orders` queue as base64-encoded JSON, one event
+  per message.
+- Uploading `report.txt` made Blob Storage raise `Microsoft.Storage.BlobCreated`,
+  which the system topic's subscription routed to the `uploads` queue.
+- Delivery happens in the background, so the script waits briefly before reading.
+
+Try it yourself:
+
+- **Webhooks:** subscribe a local HTTP server with
+  `"destination": {"endpointType": "WebHook", "properties": {"endpointUrl": "http://127.0.0.1:8000/events"}}`.
+  When you create the subscription, Event Grid posts a `SubscriptionValidationEvent`.
+  Your server must answer with `{"validationResponse": "<the validationCode>"}`, or
+  the subscription is refused.
+- **Retries and dead-lettering:** add `"retryPolicy": {"maxDeliveryAttempts": 1}` and a
+  `deadLetterDestination` (a storage account and container), then make your webhook
+  return 400. The event is written to the container as a JSON blob, with
+  `deadLetterReason` and `lastDeliveryOutcome`. To shorten Event Grid's retry delays
+  in tests, start the emulator with `EMULATOR_EVENTGRID_RETRY_SECONDS=1`.
+- **Service Bus:** use `"endpointType": "ServiceBusQueue"` with the resource id of a
+  queue in a namespace created through ARM.
+- **Pull delivery:** create an Event Grid namespace, a namespace topic and a `Queue`
+  subscription. Publish with `EventGridPublisherClient(endpoint, key, namespace_topic=...)`,
+  then `receive`, `acknowledge`, `release` and `reject` with `EventGridConsumerClient`.
+
+## 13. Deploy an ARM template
 
 The emulator evaluates ARM templates: parameters, variables, functions, copy loops,
 `dependsOn` and outputs. Bicep files work too, once compiled to JSON with
 `az bicep build`.
 
-Save the template as `08_template.json`:
+Save the template as `09_template.json`:
 
 ```json
 {
@@ -731,7 +838,7 @@ Save the template as `08_template.json`:
 }
 ```
 
-Save the deployment script as `08_deploy.py`:
+Save the deployment script as `09_deploy.py`:
 
 ```python
 import os, json
@@ -741,7 +848,7 @@ from azure.mgmt.resource.deployments import DeploymentsMgmtClient
 
 cred = DefaultAzureCredential()
 sub = os.environ["AZURE_SUBSCRIPTION_ID"]
-template = json.load(open("08_template.json"))
+template = json.load(open("09_template.json"))
 
 deployment = DeploymentsMgmtClient(cred, sub).deployments.begin_create_or_update(
     "tutorial-rg", "tutorial-deployment",
@@ -755,7 +862,7 @@ print("Resources now:", names)
 ```
 
 ```bash
-python 08_deploy.py
+python 09_deploy.py
 ```
 
 Expected output (the generated suffix differs):
@@ -763,7 +870,7 @@ Expected output (the generated suffix differs):
 ```text
 State: ProvisioningState.SUCCEEDED
 Outputs: {'firstAccount': 'logs0dsafs56o3d4ny', 'vnetPrefixes': ['10.10.0.0/16']}
-Resources now: ['logs0dsafs56o3d4ny', 'logs1dsafs56o3d4ny', 'logs2dsafs56o3d4ny', 'tutorial-config', 'tutorial-vault', 'tutorial-vnet', 'tutorialstore']
+Resources now: ['logs0dsafs56o3d4ny', 'logs1dsafs56o3d4ny', 'logs2dsafs56o3d4ny', 'tutorial-config', 'tutorial-storage-events', 'tutorial-topic', 'tutorial-vault', 'tutorial-vnet', 'tutorialstore']
 ```
 
 What happened:
@@ -777,7 +884,7 @@ What happened:
 - The virtual network is a generic ARM resource: the emulator stores and returns it
   like any of the 5,000+ resource types it knows, even though no network is emulated.
 
-## 13. Reset, configure and control the emulator
+## 14. Reset, configure and control the emulator
 
 ### Admin endpoints
 
@@ -836,7 +943,7 @@ Give each one its own port, and keep compatibility ports for one of them at most
 
 Its credentials are written to `~/.azure/emulator/9400/emulator_credentials`.
 
-## 14. Troubleshooting
+## 15. Troubleshooting
 
 | Symptom | Cause and fix |
 |---|---|
@@ -850,7 +957,7 @@ Its credentials are written to `~/.azure/emulator/9400/emulator_credentials`.
 | `501 NotImplemented` on an ARM action | The emulator stores that resource type but doesn't implement the action. See the README's Known gaps. |
 | Hard to tell whether an auth failure is real | Restart with `--auth off`. If the call then works, the problem is the credential. |
 
-## 15. Where to go next
+## 16. Where to go next
 
 - Point your own application at the emulator: load the credentials file, set
   `HTTPS_PROXY` and `NO_PROXY`, and run it unchanged.
