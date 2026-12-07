@@ -13,6 +13,7 @@ path = "src/main.rs"
 service-appconfig = { path = "../../services/service-appconfig" }
 service-arm = { path = "../../services/service-arm" }
 service-blob = { path = "../../services/service-blob" }
+service-cosmos = { path = "../../services/service-cosmos" }
 service-identity = { path = "../../services/service-identity" }
 service-keyvault = { path = "../../services/service-keyvault" }
 service-queue = { path = "../../services/service-queue" }

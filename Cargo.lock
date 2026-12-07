@@ -139,6 +139,7 @@ dependencies = [
  "service-appconfig",
  "service-arm",
  "service-blob",
+ "service-cosmos",
  "service-identity",
  "service-keyvault",
  "service-queue",
@@ -1575,6 +1576,22 @@ dependencies = [
  "storage-common",
  "tokio",
  "url",
+ "uuid",
+]
+
+[[package]]
+name = "service-cosmos"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "chrono",
+ "emulator-server",
+ "engine",
+ "http",
+ "indexmap",
+ "rand",
+ "serde_json",
  "uuid",
 ]
 

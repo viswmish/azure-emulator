@@ -60,9 +60,13 @@ pub fn verify_cosmos(
         // well-known emulator key, like the Cosmos DB emulator does.
         entries = keys.keys(KeyKind::Cosmos, crate::BARE_HOST_RESOURCE);
     }
+    // Resources addressed by RID (offers, `dbs/{rid}/...`) are signed over the bare,
+    // lowercase RID of the item (or of the feed's parent).
+    let rid = link.rsplit('/').next().unwrap_or("").to_ascii_lowercase();
     let candidates = [
         format!("{}\n{}\n{}\n{}\n{}\n", method.to_ascii_lowercase(), rtype.to_ascii_lowercase(), link, x_date, http_date),
         format!("{}\n{}\n{}\n{}\n{}\n", method.to_ascii_lowercase(), rtype.to_ascii_lowercase(), link.to_ascii_lowercase(), x_date, http_date),
+        format!("{}\n{}\n{}\n{}\n{}\n", method.to_ascii_lowercase(), rtype.to_ascii_lowercase(), rid, x_date, http_date),
     ];
     for entry in &entries {
         let Some(key) = b64_decode(&entry.value) else { continue };

@@ -1,0 +1,18 @@
+[package]
+name = "service-cosmos"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Azure Cosmos DB for NoSQL data plane for the Azure emulator: databases, containers, items with partition keys, the SQL query language, patch, transactional batch, change feed, TTL, unique keys, throughput offers, and the Microsoft.DocumentDB provider hook"
+
+[dependencies]
+engine.workspace = true
+emulator-server.workspace = true
+async-trait.workspace = true
+serde_json.workspace = true
+http.workspace = true
+bytes.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+rand.workspace = true
+indexmap = "2"
