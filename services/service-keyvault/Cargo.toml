@@ -1,0 +1,37 @@
+[package]
+name = "service-keyvault"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Azure Key Vault data plane for the Azure emulator: secrets, keys with real cryptography (RSA, EC, AES), certificates (self-signed, CSR merge, import), soft delete, backup/restore, and the Microsoft.KeyVault provider hook"
+
+[dependencies]
+engine.workspace = true
+emulator-server.workspace = true
+async-trait.workspace = true
+serde_json.workspace = true
+http.workspace = true
+bytes.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+rand.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+rsa.workspace = true
+p256.workspace = true
+p384.workspace = true
+p521.workspace = true
+k256.workspace = true
+aes-gcm.workspace = true
+aes-kw.workspace = true
+aes.workspace = true
+rcgen.workspace = true
+x509-parser.workspace = true
+pkcs8.workspace = true
+base64.workspace = true
+cbc = { version = "0.1", features = ["alloc"] }
+des = "0.8"
+rc2 = "0.8"
+hmac = "0.12"
+yasna = "0.5"
+time = "0.3"

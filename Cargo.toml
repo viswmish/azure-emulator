@@ -41,7 +41,15 @@ uuid = { version = "1", features = ["v4", "v5"] }
 chrono = { version = "0.4", features = ["serde"] }
 rsa = { version = "0.9", features = ["sha2"] }
 p256 = { version = "0.13", features = ["ecdsa", "pkcs8", "pem", "ecdh"] }
-p384 = { version = "0.13", features = ["ecdsa", "pkcs8"] }
+p384 = { version = "0.13", features = ["ecdsa", "pkcs8", "pem"] }
+p521 = { version = "0.13", features = ["ecdsa", "pkcs8", "pem"] }
+k256 = { version = "0.13", features = ["ecdsa", "pkcs8", "pem"] }
+aes-gcm = "0.10"
+aes-kw = { version = "0.2", features = ["alloc"] }
+aes = "0.8"
+p12 = "0.6"
+x509-parser = "0.16"
+pkcs8 = { version = "0.10", features = ["pem", "std"] }
 rand = "0.8"
 percent-encoding = "2"
 url = "2"

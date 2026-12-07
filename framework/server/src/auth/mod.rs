@@ -338,7 +338,7 @@ fn audience_allowed(key: RouteKey, aud: &str, origin: &str, resource: &str) -> b
         RouteKey::Blob => label_ok("blob"),
         RouteKey::Queue => label_ok("queue"),
         RouteKey::Table => label_ok("table"),
-        RouteKey::KeyVault => label_ok("vault"),
+        RouteKey::KeyVault => label_ok("vault") || host.starts_with("vault."),
         RouteKey::AppConfig => host.ends_with(".azconfig.io"),
         RouteKey::Cosmos => host.contains(".documents."),
         RouteKey::ServiceBus => host.contains(".servicebus."),
