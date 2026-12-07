@@ -62,6 +62,7 @@ pub fn info(router: &MultiServiceRouter) -> serde_json::Value {
         "connectionStrings": {
             "storage": storage_cs,
             "cosmos": format!("AccountEndpoint={cosmos};AccountKey={};", crate::DEV_COSMOS_KEY),
+            "appConfiguration": format!("Endpoint={main};Id={};Secret={}", crate::DEV_APPCONFIG_ID, crate::DEV_APPCONFIG_SECRET),
             "serviceBus": format!(
                 "Endpoint=sb://localhost;SharedAccessKeyName={};SharedAccessKey={};UseDevelopmentEmulator=true;",
                 crate::DEV_SERVICEBUS_KEY_NAME, crate::DEV_SERVICEBUS_KEY

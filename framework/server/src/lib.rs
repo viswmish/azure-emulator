@@ -72,6 +72,9 @@ pub const DEV_COSMOS_KEY: &str =
 /// The Service Bus / Event Hubs emulator's well-known SAS key.
 pub const DEV_SERVICEBUS_KEY_NAME: &str = "RootManageSharedAccessKey";
 pub const DEV_SERVICEBUS_KEY: &str = "SAS_KEY_VALUE";
+/// The well-known App Configuration access key of the bare-host store.
+pub const DEV_APPCONFIG_ID: &str = "emulator-key";
+pub const DEV_APPCONFIG_SECRET: &str = "ZW11bGF0b3Itc2VjcmV0LWZvci1hcHAtY29uZmlndXJhdGlvbg==";
 
 pub type Response = http::Response<Bytes>;
 

@@ -89,6 +89,7 @@ pub fn register_well_known(dir: &mut KeyDirectory) {
         scope: None,
     };
     dir.register(KeyKind::Storage, crate::DEV_STORAGE_ACCOUNT, entry("key1", crate::DEV_STORAGE_KEY));
+    dir.register(KeyKind::AppConfig, crate::BARE_HOST_RESOURCE, entry(crate::DEV_APPCONFIG_ID, crate::DEV_APPCONFIG_SECRET));
     dir.register(KeyKind::Cosmos, crate::BARE_HOST_RESOURCE, entry("primaryMasterKey", crate::DEV_COSMOS_KEY));
     dir.register(
         KeyKind::ServiceBus,

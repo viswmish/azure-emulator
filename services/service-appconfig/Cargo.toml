@@ -1,0 +1,15 @@
+[package]
+name = "service-appconfig"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Azure App Configuration data plane for the Azure emulator: key-values with labels, tags, locks, revisions, point-in-time reads, snapshots, and the Microsoft.AppConfiguration provider hook"
+
+[dependencies]
+engine.workspace = true
+emulator-server.workspace = true
+async-trait.workspace = true
+serde_json.workspace = true
+http.workspace = true
+chrono.workspace = true
+uuid.workspace = true
