@@ -96,6 +96,7 @@ dependencies = [
  "service-blob",
  "service-identity",
  "service-queue",
+ "service-table",
  "tokio",
  "tracing",
  "tracing-subscriber",
@@ -1281,6 +1282,21 @@ dependencies = [
  "serde_json",
  "storage-common",
  "uuid",
+]
+
+[[package]]
+name = "service-table"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "base64",
+ "bytes",
+ "chrono",
+ "emulator-server",
+ "engine",
+ "http",
+ "serde_json",
+ "storage-common",
 ]
 
 [[package]]

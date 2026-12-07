@@ -14,6 +14,7 @@ service-arm = { path = "../../services/service-arm" }
 service-blob = { path = "../../services/service-blob" }
 service-identity = { path = "../../services/service-identity" }
 service-queue = { path = "../../services/service-queue" }
+service-table = { path = "../../services/service-table" }
 # SERVICES-END
 engine.workspace = true
 emulator-server.workspace = true
