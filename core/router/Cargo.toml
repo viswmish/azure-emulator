@@ -1,0 +1,16 @@
+[package]
+name = "azure-emulator-router"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "azure-emulator"
+path = "src/main.rs"
+
+[dependencies]
+engine.workspace = true
+emulator-server.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
