@@ -9,6 +9,9 @@ name = "azure-emulator"
 path = "src/main.rs"
 
 [dependencies]
+# SERVICES-BEGIN
+service-identity = { path = "../../services/service-identity" }
+# SERVICES-END
 engine.workspace = true
 emulator-server.workspace = true
 tokio.workspace = true

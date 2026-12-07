@@ -5,6 +5,7 @@ members = [
   "framework/server",
   "core/router",
   "core/embedded",
+  "services/*",
 
 ]
 

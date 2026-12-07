@@ -92,6 +92,7 @@ version = "0.1.0"
 dependencies = [
  "emulator-server",
  "engine",
+ "service-identity",
  "tokio",
  "tracing",
  "tracing-subscriber",
@@ -1184,6 +1185,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bf41e0cfaf7226dca15e8197172c295a782857fcb97fad1808a166870dee75a3"
 dependencies = [
  "serde",
+]
+
+[[package]]
+name = "service-identity"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "emulator-server",
+ "engine",
+ "http",
+ "serde_json",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]
