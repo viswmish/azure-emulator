@@ -377,8 +377,8 @@ impl EmulatedService for Service {
             (Method::GET, [_, "v2.0", ".well-known", "openid-configuration"]) => self.openid_configuration(&req, &Self::tenant_of(&segs[0]), true),
             (Method::GET, [_, ".well-known", "openid-configuration"]) => self.openid_configuration(&req, &Self::tenant_of(&segs[0]), false),
             (Method::GET, [".well-known", "openid-configuration"]) => self.openid_configuration(&req, EMULATOR_TENANT_ID, true),
-            (Method::GET, [_, "discovery", "instance"]) | (Method::GET, ["common", "discovery", "instance"]) => self.instance_discovery(&req),
-            (Method::GET, [_, "discovery", "v2.0", "keys"]) | (Method::GET, [_, "discovery", "keys"]) | (Method::GET, ["common", "discovery", "keys"]) => {
+            (Method::GET, [_, "discovery", "instance"]) => self.instance_discovery(&req),
+            (Method::GET, [_, "discovery", "v2.0", "keys"]) | (Method::GET, [_, "discovery", "keys"]) => {
                 json_response(StatusCode::OK, &self.auth().issuer().jwks())
             }
             (Method::POST, [_, "oauth2", "v2.0", "token"]) => self.token(&req, &segs[0], false),

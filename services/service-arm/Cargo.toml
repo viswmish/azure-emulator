@@ -1,0 +1,26 @@
+[package]
+name = "service-arm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Azure Resource Manager control plane for the Azure emulator: subscriptions, resource groups, providers, generic resources for every resource type in azure-rest-api-specs, and ARM template deployments"
+
+[dependencies]
+engine.workspace = true
+emulator-server.workspace = true
+async-trait.workspace = true
+serde_json.workspace = true
+serde.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+http.workspace = true
+regex.workspace = true
+once_cell.workspace = true
+base64.workspace = true
+sha2.workspace = true
+parking_lot.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
+bytes.workspace = true

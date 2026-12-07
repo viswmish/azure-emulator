@@ -22,6 +22,7 @@
 //! [`ServiceRequest`].
 
 pub mod admin;
+pub mod arm;
 pub mod auth;
 pub mod cli;
 pub mod config;

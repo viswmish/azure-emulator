@@ -39,6 +39,7 @@ fn mount_services(mut router: MultiServiceRouter) -> MultiServiceRouter {
     let engine = router.engine().clone();
     let _ = &engine;
     // SERVICES-BEGIN
+    router.register_service(service_arm::Service::new(engine.clone()));
     router.register_service(service_identity::Service::new(engine.clone()));
     // SERVICES-END
     router
