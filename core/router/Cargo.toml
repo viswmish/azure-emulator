@@ -11,6 +11,7 @@ path = "src/main.rs"
 [dependencies]
 # SERVICES-BEGIN
 service-arm = { path = "../../services/service-arm" }
+service-blob = { path = "../../services/service-blob" }
 service-identity = { path = "../../services/service-identity" }
 # SERVICES-END
 engine.workspace = true

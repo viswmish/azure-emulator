@@ -93,6 +93,7 @@ dependencies = [
  "emulator-server",
  "engine",
  "service-arm",
+ "service-blob",
  "service-identity",
  "tokio",
  "tracing",
@@ -734,6 +735,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "md-5"
+version = "0.10.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d89e7ee0cfbedfc4da3340218492196241d89eefb6dab27de5df917a6d2e78cf"
+dependencies = [
+ "cfg-if",
+ "digest",
+]
+
+[[package]]
 name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1223,6 +1234,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "service-blob"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "chrono",
+ "emulator-server",
+ "engine",
+ "form_urlencoded",
+ "http",
+ "md-5",
+ "parking_lot",
+ "percent-encoding",
+ "serde_json",
+ "storage-common",
+ "tokio",
+ "url",
+ "uuid",
+]
+
+[[package]]
 name = "service-identity"
 version = "0.1.0"
 dependencies = [
@@ -1331,6 +1363,19 @@ name = "stable_deref_trait"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
+
+[[package]]
+name = "storage-common"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "chrono",
+ "emulator-server",
+ "engine",
+ "http",
+ "parking_lot",
+ "serde_json",
+]
 
 [[package]]
 name = "subtle"

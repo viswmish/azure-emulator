@@ -1,0 +1,15 @@
+[package]
+name = "storage-common"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pieces Blob, Queue and Table storage share in the Azure emulator: account resolution, authorization of SAS and other identities, conditional headers, service properties and stored access policies"
+
+[dependencies]
+engine.workspace = true
+emulator-server.workspace = true
+http.workspace = true
+bytes.workspace = true
+chrono.workspace = true
+serde_json.workspace = true
+parking_lot.workspace = true

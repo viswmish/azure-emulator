@@ -121,6 +121,33 @@ impl XmlNode {
     pub fn attr(&self, name: &str) -> Option<&str> {
         self.attrs.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
     }
+
+    /// Serialize the element (and its children) back to XML.
+    pub fn to_xml(&self) -> String {
+        let mut out = String::new();
+        self.write_to(&mut out);
+        out
+    }
+
+    fn write_to(&self, out: &mut String) {
+        out.push('<');
+        out.push_str(&self.name);
+        for (k, v) in &self.attrs {
+            out.push_str(&format!(" {k}=\"{}\"", crate::util::xml_escape(v)));
+        }
+        if self.children.is_empty() && self.text.is_empty() {
+            out.push_str(" />");
+            return;
+        }
+        out.push('>');
+        out.push_str(&crate::util::xml_escape(&self.text));
+        for c in &self.children {
+            c.write_to(out);
+        }
+        out.push_str("</");
+        out.push_str(&self.name);
+        out.push('>');
+    }
 }
 
 fn unescape(s: &str) -> String {

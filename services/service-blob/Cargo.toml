@@ -1,0 +1,25 @@
+[package]
+name = "service-blob"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Azure Blob Storage data plane for the Azure emulator: containers, block/page/append blobs, snapshots, leases, tags, copy, batch, SAS and user delegation keys; plus the Microsoft.Storage resource provider hook"
+
+[dependencies]
+engine.workspace = true
+emulator-server.workspace = true
+storage-common.workspace = true
+async-trait.workspace = true
+serde_json.workspace = true
+http.workspace = true
+bytes.workspace = true
+chrono.workspace = true
+parking_lot.workspace = true
+md-5.workspace = true
+percent-encoding.workspace = true
+url.workspace = true
+form_urlencoded.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
