@@ -17,6 +17,7 @@ service-cosmos = { path = "../../services/service-cosmos" }
 service-identity = { path = "../../services/service-identity" }
 service-keyvault = { path = "../../services/service-keyvault" }
 service-queue = { path = "../../services/service-queue" }
+service-servicebus = { path = "../../services/service-servicebus" }
 service-table = { path = "../../services/service-table" }
 # SERVICES-END
 engine.workspace = true

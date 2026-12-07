@@ -7,6 +7,7 @@ description = "Shared HTTP plumbing, routing, TLS, CLI and request authenticatio
 
 [dependencies]
 engine.workspace = true
+amqp.workspace = true
 tokio.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true

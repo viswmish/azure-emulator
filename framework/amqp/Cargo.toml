@@ -1,0 +1,15 @@
+[package]
+name = "amqp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "A small AMQP 1.0 server-side protocol engine for the Azure emulator: the type system and codec, framing, SASL, connections, sessions and links, with a broker trait that services implement"
+
+[dependencies]
+tokio.workspace = true
+async-trait.workspace = true
+uuid.workspace = true
+tracing.workspace = true
+bytes.workspace = true
+sha1.workspace = true
+base64.workspace = true

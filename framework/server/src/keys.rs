@@ -48,6 +48,12 @@ impl KeyDirectory {
         list.push(entry);
     }
 
+    /// Add a key without replacing others of the same name (a Service Bus rule's
+    /// primary and secondary keys share the rule's name).
+    pub fn add(&mut self, kind: KeyKind, resource: &str, entry: KeyEntry) {
+        self.keys.entry((kind, resource.to_ascii_lowercase())).or_default().push(entry);
+    }
+
     pub fn remove_resource(&mut self, kind: KeyKind, resource: &str) {
         self.keys.remove(&(kind, resource.to_ascii_lowercase()));
     }

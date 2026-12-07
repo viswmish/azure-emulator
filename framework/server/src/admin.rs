@@ -69,7 +69,8 @@ pub fn info(router: &MultiServiceRouter) -> serde_json::Value {
             ),
         },
         "compatibilityPorts": {
-            "blob": ep.blob_port, "queue": ep.queue_port, "table": ep.table_port, "cosmos": ep.cosmos_port
+            "blob": ep.blob_port, "queue": ep.queue_port, "table": ep.table_port, "cosmos": ep.cosmos_port,
+            "amqp": ep.amqp_port, "amqps": ep.amqps_port
         },
     })
 }

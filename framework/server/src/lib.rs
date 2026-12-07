@@ -31,6 +31,7 @@ pub mod keys;
 pub mod listen;
 pub mod router;
 pub mod routing;
+pub mod streams;
 pub mod telemetry;
 pub mod tls;
 pub mod util;

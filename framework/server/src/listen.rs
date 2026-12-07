@@ -15,7 +15,10 @@
 //!   nothing reaches the real cloud or the internet through the emulator.
 //!
 //! Compatibility listeners on the Azurite (`10000`-`10002`) and Cosmos DB emulator
-//! (`8081`) ports serve one service each; a port that is taken is skipped.
+//! (`8081`) ports serve one service each; a port that is taken is skipped. When a
+//! service registered an AMQP broker (Service Bus), `5672` (plain, as Microsoft's
+//! Service Bus emulator) and `5671` (TLS) speak AMQP 1.0; the main port also takes
+//! plain AMQP connections and AMQP over WebSocket at `/$servicebus/websocket`.
 
 use crate::config::Settings;
 use crate::router::{ConnInfo, Endpoints, MultiServiceRouter};
@@ -39,12 +42,14 @@ type HyperResponse = http::Response<Full<Bytes>>;
 pub struct ServeContext {
     pub router: Arc<MultiServiceRouter>,
     pub tls: Arc<rustls::ServerConfig>,
+    /// AMQP listeners bound by `bind_all`, started by `start_listeners`.
+    amqp_listeners: Arc<parking_lot::Mutex<Vec<TcpListener>>>,
 }
 
 impl ServeContext {
     pub fn new(router: Arc<MultiServiceRouter>) -> Self {
         let tls = crate::tls::server_config(router.certificate_authority().clone());
-        ServeContext { router, tls }
+        ServeContext { router, tls, amqp_listeners: Arc::default() }
     }
 }
 
@@ -73,6 +78,15 @@ async fn handle_connection(stream: TcpStream, role: ListenerRole, ctx: ServeCont
         Ok(0) | Err(_) => return,
         Ok(_) => first[0] == 0x16,
     };
+    if !is_tls && first[0] == b'A' && role == ListenerRole::Main {
+        if let Some(broker) = crate::streams::amqp_broker(ctx.router.engine()) {
+            let mut head = [0u8; 4];
+            if matches!(stream.peek(&mut head).await, Ok(4)) && &head == b"AMQP" {
+                amqp::serve(stream, broker, amqp::ConnInfo::default()).await;
+                return;
+            }
+        }
+    }
     if is_tls {
         match TlsAcceptor::from(ctx.tls.clone()).accept(stream).await {
             Ok(tls) => serve_http(tls, ConnInfo { role, scheme: "https", tunnel_authority: None }, ctx).await,
@@ -81,6 +95,75 @@ async fn handle_connection(stream: TcpStream, role: ListenerRole, ctx: ServeCont
     } else {
         serve_http(stream, ConnInfo { role, scheme: "http", tunnel_authority: None }, ctx).await;
     }
+}
+
+/// Accept AMQP connections (plain or TLS) on a dedicated port.
+async fn amqp_accept_loop(listener: TcpListener, broker: Arc<dyn amqp::Broker>, ctx: ServeContext) {
+    loop {
+        let Ok((stream, _)) = listener.accept().await else {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            continue;
+        };
+        let broker = broker.clone();
+        let tls = ctx.tls.clone();
+        tokio::spawn(async move {
+            let _ = stream.set_nodelay(true);
+            serve_amqp_stream(stream, broker, tls).await;
+        });
+    }
+}
+
+/// Serve AMQP on a connection that may start with a TLS handshake.
+async fn serve_amqp_stream<I>(io: I, broker: Arc<dyn amqp::Broker>, tls: Arc<rustls::ServerConfig>)
+where
+    I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    let mut io = tokio::io::BufReader::new(io);
+    let first = match tokio::io::AsyncBufReadExt::fill_buf(&mut io).await {
+        Ok([]) | Err(_) => return,
+        Ok(b) => b[0],
+    };
+    if first == 0x16 {
+        match TlsAcceptor::from(tls).accept(io).await {
+            Ok(stream) => {
+                let host = stream.get_ref().1.server_name().map(str::to_string);
+                amqp::serve(stream, broker, amqp::ConnInfo { host, tls: true, websocket: false }).await;
+            }
+            Err(e) => tracing::debug!(error = %e, "AMQP TLS handshake failed"),
+        }
+    } else {
+        amqp::serve(io, broker, amqp::ConnInfo::default()).await;
+    }
+}
+
+/// Answer a WebSocket upgrade for AMQP and serve the connection.
+fn amqp_websocket(req: http::Request<Incoming>, conn: &ConnInfo, broker: Arc<dyn amqp::Broker>) -> HyperResponse {
+    let Some(key) = req.headers().get("sec-websocket-key").and_then(|v| v.to_str().ok()).map(str::to_string) else {
+        return plain(http::StatusCode::BAD_REQUEST, "missing Sec-WebSocket-Key");
+    };
+    let host = conn
+        .tunnel_authority
+        .clone()
+        .or_else(|| req.headers().get(http::header::HOST).and_then(|v| v.to_str().ok()).map(str::to_string))
+        .map(|h| routing::host_only(&h));
+    let tls = conn.scheme == "https";
+    tokio::spawn(async move {
+        match hyper::upgrade::on(req).await {
+            Ok(upgraded) => {
+                let stream = amqp::ws::bridge(TokioIo::new(upgraded));
+                amqp::serve(stream, broker, amqp::ConnInfo { host, tls, websocket: true }).await;
+            }
+            Err(e) => tracing::debug!(error = %e, "WebSocket upgrade failed"),
+        }
+    });
+    http::Response::builder()
+        .status(http::StatusCode::SWITCHING_PROTOCOLS)
+        .header("upgrade", "websocket")
+        .header("connection", "Upgrade")
+        .header("sec-websocket-accept", amqp::ws::accept_key(&key))
+        .header("sec-websocket-protocol", "AMQPWSB10")
+        .body(Full::new(Bytes::new()))
+        .expect("static response")
 }
 
 async fn serve_http<I>(io: I, conn: ConnInfo, ctx: ServeContext)
@@ -123,6 +206,12 @@ async fn handle_request(req: http::Request<Incoming>, conn: ConnInfo, ctx: Serve
                 return refused_host(&host);
             }
             conn.tunnel_authority = Some(authority);
+        }
+    }
+    let wants_websocket = req.headers().get(http::header::UPGRADE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.eq_ignore_ascii_case("websocket"));
+    if wants_websocket && crate::streams::is_amqp_websocket_path(req.uri().path()) {
+        if let Some(broker) = crate::streams::amqp_broker(ctx.router.engine()) {
+            return amqp_websocket(req, &conn, broker);
         }
     }
     let is_head = req.method() == http::Method::HEAD;
@@ -174,7 +263,10 @@ fn open_tunnel(req: http::Request<Incoming>, ctx: ServeContext) -> HyperResponse
                     scheme: if port == 80 { "http" } else { "https" },
                     tunnel_authority: Some(shown),
                 };
-                if port == 80 {
+                let broker = if port == 5671 || port == 5672 { crate::streams::amqp_broker(ctx.router.engine()) } else { None };
+                if let Some(broker) = broker {
+                    serve_amqp_stream(io, broker, ctx.tls.clone()).await;
+                } else if port == 80 {
                     serve_http(io, conn, ctx).await;
                 } else {
                     match TlsAcceptor::from(ctx.tls.clone()).accept(io).await {
@@ -222,8 +314,38 @@ pub async fn bind_all(
             }
         }
     }
+    let mut amqp_listeners = vec![];
+    if settings.compat_ports && crate::streams::amqp_broker(ctx.router.engine()).is_some() {
+        for port in [5672u16, 5671] {
+            match TcpListener::bind((settings.bind, port)).await {
+                Ok(l) => {
+                    if port == 5672 {
+                        endpoints.amqp_port = Some(port);
+                    } else {
+                        endpoints.amqps_port = Some(port);
+                    }
+                    amqp_listeners.push(l);
+                }
+                Err(e) => tracing::warn!(port, error = %e, "AMQP port unavailable; skipping it"),
+            }
+        }
+    }
     ctx.router.set_endpoints(endpoints.clone());
+    *ctx.amqp_listeners.lock() = amqp_listeners;
     Ok((Bound { main: main_addr, endpoints }, listeners))
+}
+
+/// Start accepting on everything `bind_all` bound.
+pub fn start_listeners(listeners: Vec<(TcpListener, ListenerRole)>, ctx: &ServeContext) {
+    for (listener, role) in listeners {
+        tokio::spawn(accept_loop(listener, role, ctx.clone()));
+    }
+    let amqp = std::mem::take(&mut *ctx.amqp_listeners.lock());
+    if let Some(broker) = crate::streams::amqp_broker(ctx.router.engine()) {
+        for l in amqp {
+            tokio::spawn(amqp_accept_loop(l, broker.clone(), ctx.clone()));
+        }
+    }
 }
 
 /// Write `<home>/<port>/emulator_credentials`: environment-variable lines that
@@ -268,9 +390,7 @@ pub async fn serve_until_shutdown(router: Arc<MultiServiceRouter>, settings: Set
         eprintln!("warning: {w}");
     }
     print_banner(&router, &bound, &settings, creds_path.as_deref());
-    for (listener, role) in listeners {
-        tokio::spawn(accept_loop(listener, role, ctx.clone()));
-    }
+    start_listeners(listeners, &ctx);
     let idle = router.idle_clock().clone();
     let idle_wait = async move {
         match settings.idle_timeout {
@@ -321,7 +441,7 @@ fn print_banner(router: &MultiServiceRouter, bound: &Bound, settings: &Settings,
     if let Some(path) = creds {
         lines.push(format!("  Credentials:     {} (source it, then use DefaultAzureCredential)", path.display()));
     }
-    for (name, port) in [("Blob", ep.blob_port), ("Queue", ep.queue_port), ("Table", ep.table_port), ("Cosmos DB", ep.cosmos_port)] {
+    for (name, port) in [("Blob", ep.blob_port), ("Queue", ep.queue_port), ("Table", ep.table_port), ("Cosmos DB", ep.cosmos_port), ("AMQP", ep.amqp_port), ("AMQP (TLS)", ep.amqps_port)] {
         if let Some(p) = port {
             lines.push(format!("  {name:<16} port {p} (compatibility)"));
         }

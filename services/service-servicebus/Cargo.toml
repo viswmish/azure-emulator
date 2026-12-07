@@ -1,0 +1,20 @@
+[package]
+name = "service-servicebus"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Azure Service Bus for the Azure emulator: queues, topics, subscriptions with SQL and correlation rules, sessions, peek-lock, deferral, scheduling, dead-lettering, duplicate detection and forwarding, over AMQP 1.0 and the REST/ATOM management API, plus the Microsoft.ServiceBus provider hook"
+
+[dependencies]
+engine.workspace = true
+emulator-server.workspace = true
+amqp.workspace = true
+async-trait.workspace = true
+serde_json.workspace = true
+http.workspace = true
+bytes.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+parking_lot.workspace = true
+tokio.workspace = true
+tracing.workspace = true

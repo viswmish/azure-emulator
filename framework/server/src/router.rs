@@ -27,6 +27,9 @@ pub struct Endpoints {
     pub queue_port: Option<u16>,
     pub table_port: Option<u16>,
     pub cosmos_port: Option<u16>,
+    /// AMQP (Service Bus): plain and TLS ports.
+    pub amqp_port: Option<u16>,
+    pub amqps_port: Option<u16>,
 }
 
 /// How a connection reached the emulator.

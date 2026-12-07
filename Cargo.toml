@@ -4,6 +4,7 @@ members = [
   "framework/engine",
   "framework/server",
   "framework/storage",
+  "framework/amqp",
   "core/router",
   "core/embedded",
   "services/*",
@@ -20,6 +21,7 @@ rust-version = "1.80"
 engine = { path = "framework/engine" }
 emulator-server = { path = "framework/server" }
 storage-common = { path = "framework/storage" }
+amqp = { path = "framework/amqp" }
 tokio = { version = "1", features = ["full"] }
 hyper = { version = "1", features = ["server", "http1", "http2"] }
 hyper-util = { version = "0.1", features = ["tokio", "server", "server-auto", "http1", "http2"] }
