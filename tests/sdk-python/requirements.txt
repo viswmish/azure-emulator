@@ -1,0 +1,22 @@
+# The SDK versions the suites were last verified with.
+azure-identity==1.27.1
+azure-storage-blob==12.31.1
+azure-storage-queue==12.18.2
+azure-data-tables==12.7.0
+azure-keyvault-secrets==4.12.0
+azure-keyvault-keys==4.12.0
+azure-keyvault-certificates==4.12.0
+azure-appconfiguration==1.10.1
+azure-cosmos==4.17.1
+azure-servicebus==7.15.0
+azure-eventgrid==4.22.1
+azure-mgmt-resource==26.0.0
+azure-mgmt-resource-deployments==2.0.0
+azure-mgmt-storage==25.3.0
+azure-mgmt-keyvault==14.1.0
+azure-mgmt-appconfiguration==5.0.0
+azure-mgmt-cosmosdb==10.1.0
+azure-mgmt-servicebus==10.0.0
+azure-mgmt-eventgrid==10.4.0
+websocket-client==1.9.2
+cryptography==50.0.2

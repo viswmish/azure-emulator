@@ -687,9 +687,11 @@ impl Handler for SbConn {
         let token = Uuid::from_bytes_le(bytes);
         let how = match outcome? {
             Outcome::Accepted => Settle::Complete,
+            // A prefetched message handed back unprocessed: not a delivery attempt.
+            // Any `modified` without undeliverable-here is an abandon (the .NET SDK
+            // leaves delivery-failed unset; the Python SDK sets it), and counts.
             Outcome::Released => Settle::Release,
             Outcome::Modified { undeliverable_here: true, annotations, .. } => Settle::Defer(annotations),
-            Outcome::Modified { delivery_failed: false, annotations, .. } if annotations.is_empty() => Settle::Release,
             Outcome::Modified { annotations, .. } => Settle::Abandon(annotations),
             Outcome::Rejected(err) => {
                 let info = err.as_ref().map(|e| e.info.clone()).unwrap_or_default();

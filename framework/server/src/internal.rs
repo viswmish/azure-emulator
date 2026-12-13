@@ -17,12 +17,22 @@ use bytes::Bytes;
 use engine::InMemoryEngine;
 use std::sync::{Arc, Weak};
 
+/// Registries here are provided singletons, so `POST /__admin/reset` keeps them.
 #[derive(Default)]
-struct RouterHandle(Option<Weak<MultiServiceRouter>>);
+struct RouterHandle(parking_lot::Mutex<Option<Weak<MultiServiceRouter>>>);
+
+fn singleton<T: Default + Send + Sync + 'static>(engine: &InMemoryEngine) -> Arc<T> {
+    if let Some(v) = engine.get::<T>() {
+        return v;
+    }
+    let v = Arc::new(T::default());
+    engine.provide(v.clone());
+    v
+}
 
 /// Make the router reachable from services (called once it is shared).
 pub fn set_router(router: &Arc<MultiServiceRouter>) {
-    router.engine().state::<RouterHandle>().lock().0 = Some(Arc::downgrade(router));
+    *singleton::<RouterHandle>(router.engine()).0.lock() = Some(Arc::downgrade(router));
 }
 
 /// The principal internal calls are made as (the emulator's managed identity).
@@ -56,7 +66,7 @@ pub async fn call(
     body: Bytes,
     audience: Option<&str>,
 ) -> Result<Response, String> {
-    let router = engine.state::<RouterHandle>().lock().0.as_ref().and_then(Weak::upgrade).ok_or("the emulator is not serving")?;
+    let router = singleton::<RouterHandle>(engine).0.lock().as_ref().and_then(Weak::upgrade).ok_or("the emulator is not serving")?;
     let parsed = url::Url::parse(url).map_err(|e| format!("'{url}' is not a URL: {e}"))?;
     let host = parsed.host_str().ok_or_else(|| format!("'{url}' has no host"))?.to_string();
     let authority = match parsed.port() {
@@ -94,14 +104,14 @@ pub trait SystemEventSink: Send + Sync {
 }
 
 #[derive(Default)]
-struct Sinks(Vec<Arc<dyn SystemEventSink>>);
+struct Sinks(parking_lot::Mutex<Vec<Arc<dyn SystemEventSink>>>);
 
 pub fn register_event_sink(engine: &InMemoryEngine, sink: Arc<dyn SystemEventSink>) {
-    engine.state::<Sinks>().lock().0.push(sink);
+    singleton::<Sinks>(engine).0.lock().push(sink);
 }
 
 pub fn publish_system_event(engine: &InMemoryEngine, provider_type: &str, resource: &str, event: serde_json::Value) {
-    let sinks = engine.state::<Sinks>().lock().0.clone();
+    let sinks = singleton::<Sinks>(engine).0.lock().clone();
     for s in sinks {
         s.publish(provider_type, resource, event.clone());
     }
