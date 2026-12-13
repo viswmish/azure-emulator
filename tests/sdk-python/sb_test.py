@@ -72,14 +72,14 @@ def basic():
         seqs=s.schedule_messages([ServiceBusMessage("later"), ServiceBusMessage("cancel me")], datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(seconds=2))
         s.cancel_scheduled_messages(seqs[1])
     with c.get_queue_receiver("q1", max_wait_time=1) as r:
-        check("scheduled hidden", r.receive_messages(max_wait_time=1)==[])
+        early=r.receive_messages(max_wait_time=1); check("scheduled hidden", early==[], [(str(m), m.sequence_number, m.enqueued_time_utc, m.scheduled_enqueue_time_utc, m.delivery_count) for m in early])
         time.sleep(2)
         got=r.receive_messages(max_wait_time=3); check("scheduled arrives", [str(m) for m in got]==["later"], [str(m) for m in got])
         for m in got: r.complete_message(m)
     with c.get_queue_receiver("q1", receive_mode=ServiceBusReceiveMode.RECEIVE_AND_DELETE, max_wait_time=1) as r:
         with c.get_queue_sender("q1") as s: s.send_messages([ServiceBusMessage("x"), ServiceBusMessage("y")])
         got=r.receive_messages(max_message_count=5, max_wait_time=2); check("receive and delete", sorted(str(m) for m in got)==["x","y"])
-    check("empty after", adm.get_queue_runtime_properties("q1").active_message_count==0)
+    rp=adm.get_queue_runtime_properties("q1"); check("empty after", rp.active_message_count==0, (rp.active_message_count, rp.scheduled_message_count))
 run("basic", basic)
 
 def lock_expiry():
