@@ -139,6 +139,16 @@ fn new_rid(prefix: &[u8], len: usize) -> Vec<u8> {
     out
 }
 
+/// A collection or user RID: the database RID and four bytes whose top bit
+/// tells the two apart (set for a collection, clear for a user). SDKs that parse RIDs, such as .NET,
+/// build request paths from that bit, so it must match the resource type.
+fn new_child_of_db_rid(db_rid: &[u8], user: bool) -> Vec<u8> {
+    let mut out = new_rid(db_rid, 4);
+    let b = &mut out[db_rid.len()];
+    if user { *b &= 0x7F } else { *b |= 0x80 }
+    out
+}
+
 fn etag() -> String {
     format!("\"{}\"", uuid::Uuid::new_v4())
 }
@@ -692,7 +702,7 @@ fn containers(ctx: &mut Ctx<'_>, acct: &mut Account, db: &str) -> Res<Response> 
             if d.colls.iter().any(|c| c.id == id) {
                 return Err(CErr::conflict());
             }
-            let rid = new_rid(&d.rid, 4);
+            let rid = new_child_of_db_rid(&d.rid, false);
             let resource = coll_resource(&d.rid, &rid, &body)?;
             let offer = requested_offer(ctx.req, resource["_self"].as_str().unwrap_or(""), &rid_str(&rid))?;
             d.colls.push(Container { id, rid, resource: resource.clone(), docs: IndexMap::new(), lsn: 0, children: HashMap::new() });
@@ -1151,7 +1161,7 @@ fn simple_resources(ctx: &Ctx<'_>, kind: &str, parent_self: &str, parent_rid: &[
                     if list.iter().any(|x| x["id"] == rid_id) {
                         return Err(CErr::conflict());
                     }
-                    let mut r = child_resource(parent_self, kind, &body, &rid_str(&new_rid(parent_rid, 8)));
+                    let mut r = child_resource(parent_self, kind, &body, &rid_str(&if kind == "users" { new_child_of_db_rid(parent_rid, true) } else { new_rid(parent_rid, 8) }));
                     extra(&mut r);
                     list.push(r.clone());
                     Ok(ctx.respond(StatusCode::CREATED, Some(&r)))
@@ -1296,7 +1306,7 @@ pub fn ensure_container(acct: &mut Account, db: &str, body: &Value, throughput: 
         c.resource = next.clone();
         return Ok(next);
     }
-    let rid = new_rid(&d.rid, 4);
+    let rid = new_child_of_db_rid(&d.rid, false);
     let resource = coll_resource(&d.rid, &rid, body).map_err(|e| e.message)?;
     d.colls.push(Container { id, rid: rid.clone(), resource: resource.clone(), docs: IndexMap::new(), lsn: 0, children: HashMap::new() });
     if throughput.is_some() || autoscale.is_some() {
