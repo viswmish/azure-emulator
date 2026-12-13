@@ -34,6 +34,7 @@ def main():
 
     home = tempfile.mkdtemp(prefix="emulator-home-")
     env = dict(os.environ, EMULATOR_HOME=home, EMULATOR_PORT=str(a.port), EMULATOR_EVENTGRID_RETRY_SECONDS="1",
+               RUST_LOG=os.environ.get("RUST_LOG", "warn,emulator_server::auth=info"),
                PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")
     log = open(Path(home) / "emulator.log", "w")
     emu = subprocess.Popen([a.binary, "-p", str(a.port)], env=env, stdout=log, stderr=subprocess.STDOUT)

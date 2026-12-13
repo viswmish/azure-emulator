@@ -76,6 +76,15 @@ pub fn verify_cosmos(
             }
         }
     }
+    tracing::info!(
+        method,
+        path = raw_path,
+        account,
+        keys = entries.len(),
+        signed = %candidates[0].replace('\n', "\\n"),
+        auth_prefix = %auth.chars().take(24).collect::<String>(),
+        "Cosmos DB signature refused"
+    );
     Err(unauthorized(&format!(
         "The input authorization token can't serve the request. The wrong key is being used or the expected payload is not built as per the protocol. \
          Server used the following payload to sign: '{}'",
