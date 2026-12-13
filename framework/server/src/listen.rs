@@ -293,22 +293,22 @@ pub async fn bind_all(
     ctx: &ServeContext,
     settings: &Settings,
 ) -> std::io::Result<(Bound, Vec<(TcpListener, ListenerRole)>)> {
-    let main = TcpListener::bind((settings.bind, settings.port)).await?;
-    let main_addr = main.local_addr()?;
-    let mut listeners = vec![(main, ListenerRole::Main)];
+    let mut main = bind_loopback_pair(settings.bind, settings.port).await?;
+    let main_addr = main[0].local_addr()?;
+    let mut listeners: Vec<(TcpListener, ListenerRole)> = main.drain(..).map(|l| (l, ListenerRole::Main)).collect();
     let host = if settings.bind.is_unspecified() { "127.0.0.1".to_string() } else { settings.bind.to_string() };
     let mut endpoints = Endpoints { main_authority: format!("{host}:{}", main_addr.port()), ..Default::default() };
     if settings.compat_ports {
         for (port, key) in [(10000u16, RouteKey::Blob), (10001, RouteKey::Queue), (10002, RouteKey::Table), (8081, RouteKey::Cosmos)] {
-            match TcpListener::bind((settings.bind, port)).await {
-                Ok(l) => {
+            match bind_loopback_pair(settings.bind, port).await {
+                Ok(ls) => {
                     match key {
                         RouteKey::Blob => endpoints.blob_port = Some(port),
                         RouteKey::Queue => endpoints.queue_port = Some(port),
                         RouteKey::Table => endpoints.table_port = Some(port),
                         _ => endpoints.cosmos_port = Some(port),
                     }
-                    listeners.push((l, ListenerRole::Dedicated(key)));
+                    listeners.extend(ls.into_iter().map(|l| (l, ListenerRole::Dedicated(key))));
                 }
                 Err(e) => tracing::warn!(port, service = key.as_str(), error = %e, "compatibility port unavailable; skipping it"),
             }
@@ -317,14 +317,14 @@ pub async fn bind_all(
     let mut amqp_listeners = vec![];
     if settings.compat_ports && crate::streams::amqp_broker(ctx.router.engine()).is_some() {
         for port in [5672u16, 5671] {
-            match TcpListener::bind((settings.bind, port)).await {
-                Ok(l) => {
+            match bind_loopback_pair(settings.bind, port).await {
+                Ok(ls) => {
                     if port == 5672 {
                         endpoints.amqp_port = Some(port);
                     } else {
                         endpoints.amqps_port = Some(port);
                     }
-                    amqp_listeners.push(l);
+                    amqp_listeners.extend(ls);
                 }
                 Err(e) => tracing::warn!(port, error = %e, "AMQP port unavailable; skipping it"),
             }
@@ -333,6 +333,23 @@ pub async fn bind_all(
     ctx.router.set_endpoints(endpoints.clone());
     *ctx.amqp_listeners.lock() = amqp_listeners;
     Ok((Bound { main: main_addr, endpoints }, listeners))
+}
+
+/// Bind `addr:port`; for the IPv4 loopback also `[::1]` on the same port, so
+/// clients that resolve `localhost` to IPv6 first (Windows, macOS) connect at
+/// once instead of waiting for the IPv6 attempt to fail. The IPv6 twin is
+/// best-effort: a machine without IPv6 keeps the IPv4 listener alone.
+async fn bind_loopback_pair(addr: std::net::IpAddr, port: u16) -> std::io::Result<Vec<TcpListener>> {
+    let first = TcpListener::bind((addr, port)).await?;
+    let bound_port = first.local_addr()?.port();
+    let mut out = vec![first];
+    if addr == std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST) {
+        match TcpListener::bind((std::net::Ipv6Addr::LOCALHOST, bound_port)).await {
+            Ok(l) => out.push(l),
+            Err(e) => tracing::debug!(port = bound_port, error = %e, "no IPv6 loopback listener"),
+        }
+    }
+    Ok(out)
 }
 
 /// Start accepting on everything `bind_all` bound.

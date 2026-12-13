@@ -22,6 +22,7 @@ void Check(string name, bool ok, object? extra = null)
 async Task Run(string name, Func<Task> body)
 {
     try { await body(); }
+    catch (CosmosException e) { fails++; Console.WriteLine($"FAIL {name} CosmosException {(int)e.StatusCode} {e.ResponseBody}"); }
     catch (Exception e) { fails++; Console.WriteLine($"FAIL {name} {e.GetType().Name} {e.Message.Split('\n')[0]}"); }
 }
 // Trust the emulator's CA (and only it) for its certificates.
