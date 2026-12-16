@@ -57,11 +57,11 @@ impl ServeContext {
 pub async fn accept_loop(listener: TcpListener, role: ListenerRole, ctx: ServeContext) {
     loop {
         match listener.accept().await {
-            Ok((stream, _peer)) => {
+            Ok((stream, peer)) => {
                 let ctx = ctx.clone();
                 tokio::spawn(async move {
                     let _ = stream.set_nodelay(true);
-                    handle_connection(stream, role, ctx).await;
+                    handle_connection(stream, role, peer.ip().to_canonical(), ctx).await;
                 });
             }
             Err(e) => {
@@ -72,7 +72,7 @@ pub async fn accept_loop(listener: TcpListener, role: ListenerRole, ctx: ServeCo
     }
 }
 
-async fn handle_connection(stream: TcpStream, role: ListenerRole, ctx: ServeContext) {
+async fn handle_connection(stream: TcpStream, role: ListenerRole, peer: std::net::IpAddr, ctx: ServeContext) {
     let mut first = [0u8; 1];
     let is_tls = match stream.peek(&mut first).await {
         Ok(0) | Err(_) => return,
@@ -89,11 +89,11 @@ async fn handle_connection(stream: TcpStream, role: ListenerRole, ctx: ServeCont
     }
     if is_tls {
         match TlsAcceptor::from(ctx.tls.clone()).accept(stream).await {
-            Ok(tls) => serve_http(tls, ConnInfo { role, scheme: "https", tunnel_authority: None }, ctx).await,
+            Ok(tls) => serve_http(tls, ConnInfo { role, scheme: "https", tunnel_authority: None, peer: Some(peer) }, ctx).await,
             Err(e) => tracing::debug!(error = %e, "TLS handshake failed"),
         }
     } else {
-        serve_http(stream, ConnInfo { role, scheme: "http", tunnel_authority: None }, ctx).await;
+        serve_http(stream, ConnInfo { role, scheme: "http", tunnel_authority: None, peer: Some(peer) }, ctx).await;
     }
 }
 
@@ -195,7 +195,7 @@ fn plain(status: http::StatusCode, text: &str) -> HyperResponse {
 
 async fn handle_request(req: http::Request<Incoming>, conn: ConnInfo, ctx: ServeContext) -> HyperResponse {
     if req.method() == http::Method::CONNECT {
-        return open_tunnel(req, ctx);
+        return open_tunnel(req, conn.peer, ctx);
     }
     let mut conn = conn;
     // Absolute-form request line: a plain-HTTP proxy request (`GET http://host/...`).
@@ -244,7 +244,7 @@ fn refused_host(host: &str) -> HyperResponse {
     )
 }
 
-fn open_tunnel(req: http::Request<Incoming>, ctx: ServeContext) -> HyperResponse {
+fn open_tunnel(req: http::Request<Incoming>, peer: Option<std::net::IpAddr>, ctx: ServeContext) -> HyperResponse {
     let Some(authority) = req.uri().authority().map(|a| a.to_string()) else {
         return plain(http::StatusCode::BAD_REQUEST, "CONNECT needs a host:port target");
     };
@@ -262,6 +262,7 @@ fn open_tunnel(req: http::Request<Incoming>, ctx: ServeContext) -> HyperResponse
                     role: ListenerRole::Main,
                     scheme: if port == 80 { "http" } else { "https" },
                     tunnel_authority: Some(shown),
+                    peer,
                 };
                 let broker = if port == 5671 || port == 5672 { crate::streams::amqp_broker(ctx.router.engine()) } else { None };
                 if let Some(broker) = broker {

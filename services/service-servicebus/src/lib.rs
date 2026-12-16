@@ -65,18 +65,22 @@ fn err(status: u16, msg: impl Into<String>) -> Response {
     sb_error(&SbError { kind, message: msg.into() })
 }
 
-/// The SAS rights a request carries (`None`: not a SAS request, so not limited).
-fn rights(req: &ServiceRequest) -> Option<(&[String], Option<&str>)> {
-    match &req.identity {
-        Identity::ServiceBusSas(g) => Some((&g.rights, g.scope.as_deref())),
-        _ => None,
-    }
+/// Whether entity `path` lies within `scope`: the scope itself or an entity
+/// below it (`orders` covers `orders/subscriptions/s1`, not `orders-archive`).
+/// An empty scope is the whole namespace.
+pub(crate) fn within(path: &str, scope: &str) -> bool {
+    let path = path.trim_matches('/').to_ascii_lowercase();
+    let scope = scope.trim_matches('/').to_ascii_lowercase();
+    scope.is_empty() || path == scope || path.starts_with(&format!("{scope}/"))
 }
 
 fn check_right(req: &ServiceRequest, path: &str, right: &str) -> Result<(), Response> {
-    let Some((rights, scope)) = rights(req) else { return Ok(()) };
-    let in_scope = scope.is_none_or(|s| path.to_ascii_lowercase().starts_with(&s.to_ascii_lowercase()));
-    let has = rights.is_empty() || rights.iter().any(|r| r.eq_ignore_ascii_case(right) || r.eq_ignore_ascii_case("Manage"));
+    // Not a SAS request: not limited here.
+    let Identity::ServiceBusSas(g) = &req.identity else { return Ok(()) };
+    // Both the key's own scope (an entity-level rule) and the resource the token
+    // was signed for (`sr`) bound what it reaches.
+    let in_scope = g.scope.as_deref().is_none_or(|s| within(path, s)) && within(path, &broker::granted_path(&g.resource));
+    let has = g.rights.is_empty() || g.rights.iter().any(|r| r.eq_ignore_ascii_case(right) || r.eq_ignore_ascii_case("Manage"));
     if in_scope && has {
         Ok(())
     } else {
@@ -577,5 +581,29 @@ impl Service {
             }
             _ => err(400, "Not a Service Bus messaging operation."),
         }
+    }
+}
+
+#[cfg(test)]
+mod scope_tests {
+    use super::within;
+
+    #[test]
+    fn scopes_stop_at_entity_boundaries() {
+        assert!(within("orders", "orders"));
+        assert!(within("Orders/Subscriptions/s1", "orders"));
+        assert!(within("orders/$DeadLetterQueue", "/orders/"));
+        assert!(!within("orders-archive", "orders"));
+        assert!(!within("orders2", "orders"));
+        assert!(within("anything", ""));
+    }
+
+    #[test]
+    fn signed_resources_name_entities() {
+        use crate::broker::granted_path;
+        assert_eq!(granted_path("https://ns.servicebus.windows.net/orders?api-version=2021-05"), "orders");
+        assert_eq!(granted_path("sb://ns.servicebus.windows.net/"), "");
+        assert!(within("orders", &granted_path("https://ns.servicebus.windows.net/")));
+        assert!(!within("orders-archive", &granted_path("https://ns.servicebus.windows.net/orders")));
     }
 }

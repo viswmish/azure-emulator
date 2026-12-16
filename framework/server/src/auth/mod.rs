@@ -187,8 +187,10 @@ impl Authenticator {
                 }
                 if storage::has_sas(req.uri.query()) {
                     let service_path = crate::util::percent_decode(&req.path);
-                    return storage::verify_sas(&sreq, &service_path, keys, &self.user_delegation_root)
-                        .map(Identity::StorageSas);
+                    let grant = storage::verify_sas(&sreq, &service_path, keys, &self.user_delegation_root)?;
+                    let scheme = if req.origin.starts_with("https://") { "https" } else { "http" };
+                    grant.check_restrictions(scheme, req.peer)?;
+                    return Ok(Identity::StorageSas(grant));
                 }
                 if !auth.is_empty() {
                     return Err(AuthFailure::new(

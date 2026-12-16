@@ -208,6 +208,20 @@ storage shared keys and SAS, Cosmos DB master keys (read-write and read-only), A
 Configuration HMAC, and Service Bus SAS tokens (including through AMQP claims-based
 authorization). Turn it off with `--auth off` to accept any credential.
 
+Restrictions in a token are enforced as Azure enforces them: a storage SAS needs an
+expiry (`se`, or one in its stored access policy) and is held to its protocol (`spr`)
+and client addresses (`sip`); an Event Grid SAS token expires (`e`) and works only for
+the topic it was made for (`r`); a Service Bus token reaches only the entity it was
+signed for (`sr`) and what its rule's scope covers, and `orders` does not cover
+`orders-archive`.
+
+**Authentication is not access control.** It makes your code present credentials the
+way Azure expects, so mistakes surface locally. It does not keep anyone out: the
+managed-identity endpoint and the request console hand a token to any caller, and the
+development keys are published. Keep the emulator on `127.0.0.1` (the default). It
+prints a warning when bound to any other address. In a container, publish the port
+to the host's loopback only (`-p 127.0.0.1:9298:9298`).
+
 ## Architecture
 
 ```

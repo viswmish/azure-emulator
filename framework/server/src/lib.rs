@@ -103,6 +103,8 @@ pub struct ServiceRequest {
     pub origin: String,
     pub identity: Identity,
     pub request_id: String,
+    /// The client's address, when the request came over the network.
+    pub peer: Option<std::net::IpAddr>,
 }
 
 impl ServiceRequest {

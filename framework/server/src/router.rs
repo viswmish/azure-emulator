@@ -39,11 +39,14 @@ pub struct ConnInfo {
     pub scheme: &'static str,
     /// The host a CONNECT tunnel was opened to (proxy mode).
     pub tunnel_authority: Option<String>,
+    /// The client's address; `None` for requests made in process (the console
+    /// relay, deliveries between services).
+    pub peer: Option<std::net::IpAddr>,
 }
 
 impl ConnInfo {
     pub fn direct(scheme: &'static str) -> Self {
-        ConnInfo { role: ListenerRole::Main, scheme, tunnel_authority: None }
+        ConnInfo { role: ListenerRole::Main, scheme, tunnel_authority: None, peer: None }
     }
 }
 
@@ -222,6 +225,7 @@ impl MultiServiceRouter {
                         route: route.clone(),
                         identity: Identity::Anonymous,
                         request_id: request_id.clone(),
+                        peer: conn.peer,
                     };
                     let name = service.name();
                     let resp = self.authenticate_and_serve(service, sreq).await;

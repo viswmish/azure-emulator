@@ -213,6 +213,9 @@ fn authorize_sas(req: &ServiceRequest, g: &SasGrant, need: &Need<'_>, policy: &d
             if exp < util::now() && g.expiry.is_none() {
                 return Err(Denied::new(StatusCode::FORBIDDEN, "AuthenticationFailed", "Server failed to authenticate the request. Signed expiry time has passed."));
             }
+        } else if g.expiry.as_deref().unwrap_or("").is_empty() {
+            // Neither the SAS nor its policy says when it expires: Azure refuses it.
+            return Err(Denied::new(StatusCode::FORBIDDEN, "AuthenticationFailed", "Server failed to authenticate the request. Signed expiry time must be given in the SAS or in its stored access policy."));
         }
         if permissions.is_empty() {
             permissions = p.permission.unwrap_or_default();

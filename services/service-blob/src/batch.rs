@@ -97,6 +97,7 @@ pub fn handle(svc: &Service, req: &ServiceRequest, account: &str, container: Opt
             origin: req.origin.clone(),
             identity: Identity::Anonymous,
             request_id: emulator_server::util::new_uuid(),
+            peer: req.peer,
         };
         let allowed = match (&sreq.method, sreq.q("comp")) {
             (&Method::DELETE, None) => true,

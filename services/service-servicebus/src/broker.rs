@@ -96,7 +96,8 @@ fn ticks(ms: i64) -> i64 {
 
 /// The entity a token audience or signed resource grants access to, lowercase:
 /// sub-queues and nodes (`q/$DeadLetterQueue`, `q/$management`) grant their entity.
-fn granted_path(uri: &str) -> String {
+pub(crate) fn granted_path(uri: &str) -> String {
+    let uri = uri.split(['?', '#']).next().unwrap_or("");
     let raw = node_of(uri);
     let raw = raw.strip_suffix("/$management").or_else(|| raw.strip_suffix("/$cbs")).unwrap_or(&raw).to_string();
     Addr::parse(&raw).map(|a| a.path()).unwrap_or(raw).to_ascii_lowercase()
@@ -170,7 +171,7 @@ impl SbConn {
                 let expires = token.split("se=").nth(1).and_then(|s| s.split('&').next()).and_then(|s| s.parse::<i64>().ok()).map(|s| s * 1000).unwrap_or(i64::MAX);
                 // The token's own resource bounds what it covers.
                 let signed = granted_path(&grant.resource);
-                let path = if signed.is_empty() || path.starts_with(&signed) { path } else { signed };
+                let path = if crate::within(&path, &signed) { path } else { signed };
                 self.tokens.push(Token { path, expires, rights: grant.rights, scope: grant.scope });
                 (202, "Accepted".into())
             }
