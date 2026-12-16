@@ -24,6 +24,7 @@
 pub mod deliver;
 pub mod filter;
 pub mod model;
+pub mod outbound;
 pub mod rp;
 pub mod state;
 

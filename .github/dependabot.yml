@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: CC0-1.0
+# Keeps the SHA-pinned actions and the Cargo dependencies current (security fixes included).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly

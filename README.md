@@ -113,7 +113,9 @@ emulator's CA. Requests to real Azure host names (`management.azure.com`,
 `login.microsoftonline.com`, `*.blob.core.windows.net`, `*.vault.azure.net`,
 `*.documents.azure.com`, `*.servicebus.windows.net`, ...) are then served by the
 emulator. Tunnels to any non-Azure host are refused, so nothing reaches the real
-cloud through the emulator.
+cloud through the emulator. The one exception is Event Grid webhooks, which the
+emulator calls over the network as Azure would. It never calls link-local or cloud
+metadata addresses (`169.254.169.254` and the like), and it doesn't follow redirects.
 
 ```bash
 export HTTPS_PROXY=http://127.0.0.1:9298
@@ -175,7 +177,10 @@ azure-emulator [OPTIONS]
 
 Settings can also come from `~/.azure/emulator/config.toml` (or the file named by
 `EMULATOR_CONFIG`). `EMULATOR_HOME` moves the emulator's home folder, which holds the
-CA, credentials and usage stats.
+CA, credentials and usage stats. `EMULATOR_MAX_BODY_MB` sets the largest request body
+the emulator reads (default 512; larger requests get `413`). The SDKs split large
+uploads into smaller blocks, so the default only needs raising for unusually large
+single requests.
 
 ```toml
 [server]
@@ -248,7 +253,7 @@ cargo clippy
 
 Not yet implemented, or emulated only in part:
 
-- **Event Grid**: Event Hubs, Azure Functions and Relay destinations, push delivery from namespace topics, MQTT, partner topics, and the manual (validation URL) webhook handshake; system events come from Blob Storage only. Unlike Azure, webhooks may use `http://` and self-signed certificates, so local test servers work
+- **Event Grid**: Event Hubs, Azure Functions and Relay destinations, push delivery from namespace topics, MQTT, partner topics, and the manual (validation URL) webhook handshake; system events come from Blob Storage only. Unlike Azure, webhooks may use `http://`, and those on loopback or a private network may use self-signed certificates, so local test servers work
 - **Embedded mode** (running the emulator in-process from tests) and a CI workflow
 - **RBAC**: role assignments are stored, but data-plane access is not checked against them; Key Vault access policies likewise
 - **Blob Storage**: versioning, soft delete, and copying from external URLs; Data Lake (hierarchical namespace) and Azure Files

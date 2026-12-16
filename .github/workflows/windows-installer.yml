@@ -12,28 +12,34 @@ concurrency:
   group: installer-${{ github.ref }}
   cancel-in-progress: true
 
+# The build runs third-party code (build scripts, NSIS, Chocolatey) with a
+# read-only token; only the release job below, on a v* tag, can write.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   installer:
     name: Build and test the installer
     runs-on: windows-latest
+    outputs:
+      version: ${{ steps.build.outputs.version }}
     defaults:
       run:
         shell: pwsh
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
       - name: Build the emulator
         run: cargo build --release --locked -p azure-emulator-router
 
       - name: Build the installer
+        id: build
         run: |
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
           "VERSION=$version" | Out-File -Append $env:GITHUB_ENV
+          "version=$version" | Out-File -Append $env:GITHUB_OUTPUT
           $makensis = (Get-Command makensis -ErrorAction SilentlyContinue).Source
           if (-not $makensis) { $makensis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe" }
           if (-not (Test-Path $makensis)) { choco install nsis -y --no-progress; $makensis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe" }
@@ -89,16 +95,30 @@ jobs:
           if (($userPath -split ';') -contains $dir) { throw "install folder still on the user PATH" }
           "Uninstalled cleanly"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: AzureEmulatorSetup-${{ env.VERSION }}
           path: AzureEmulatorSetup-${{ env.VERSION }}.exe
 
+  release:
+    name: Attach the installer to the release
+    needs: installer
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.installer.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: AzureEmulatorSetup-${{ needs.installer.outputs.version }}
       - name: Attach to the release
-        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          gh release view $env:GITHUB_REF_NAME 2>$null
-          if ($LASTEXITCODE) { gh release create $env:GITHUB_REF_NAME --title "Azure Emulator $env:GITHUB_REF_NAME" --notes "Windows installer: AzureEmulatorSetup-$env:VERSION.exe" }
-          gh release upload $env:GITHUB_REF_NAME "AzureEmulatorSetup-$env:VERSION.exe" --clobber
+          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --title "Azure Emulator $GITHUB_REF_NAME" --notes "Windows installer: AzureEmulatorSetup-$VERSION.exe"
+          fi
+          gh release upload "$GITHUB_REF_NAME" "AzureEmulatorSetup-$VERSION.exe" --clobber

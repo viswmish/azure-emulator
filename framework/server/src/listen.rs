@@ -216,8 +216,15 @@ async fn handle_request(req: http::Request<Incoming>, conn: ConnInfo, ctx: Serve
     }
     let is_head = req.method() == http::Method::HEAD;
     let (parts, body) = req.into_parts();
-    let body = match body.collect().await {
+    let limit = max_body_bytes();
+    let body = match http_body_util::Limited::new(body, limit).collect().await {
         Ok(collected) => collected.to_bytes(),
+        Err(e) if e.is::<http_body_util::LengthLimitError>() => {
+            return plain(
+                http::StatusCode::PAYLOAD_TOO_LARGE,
+                &format!("The request body is larger than {limit} bytes, the most the emulator reads. Set {MAX_BODY_ENV} (in MiB) to raise it."),
+            )
+        }
         Err(e) => return plain(http::StatusCode::BAD_REQUEST, &format!("could not read the request body: {e}")),
     };
     let resp = ctx.router.dispatch(http::Request::from_parts(parts, body), &conn).await;
@@ -232,6 +239,21 @@ async fn handle_request(req: http::Request<Incoming>, conn: ConnInfo, ctx: Serve
         return http::Response::from_parts(parts, Full::new(Bytes::new()));
     }
     http::Response::from_parts(parts, Full::new(body))
+}
+
+/// Environment variable setting the largest request body read, in MiB.
+pub const MAX_BODY_ENV: &str = "EMULATOR_MAX_BODY_MB";
+/// The default: more than any single request Azure's SDKs send by default (they
+/// split large uploads into blocks), while every body is held in memory.
+const DEFAULT_MAX_BODY_MB: usize = 512;
+
+/// The largest request body the emulator reads, in bytes.
+pub fn max_body_bytes() -> usize {
+    static LIMIT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *LIMIT.get_or_init(|| {
+        let mb = std::env::var(MAX_BODY_ENV).ok().and_then(|v| v.trim().parse::<usize>().ok()).filter(|v| *v > 0).unwrap_or(DEFAULT_MAX_BODY_MB);
+        mb.saturating_mul(1024 * 1024)
+    })
 }
 
 fn refused_host(host: &str) -> HyperResponse {

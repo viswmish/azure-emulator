@@ -130,6 +130,9 @@ fn write_private(path: &Path, contents: &str) -> std::io::Result<()> {
     Ok(())
 }
 
+/// How many leaf certificates the SNI resolver keeps before starting over.
+const MAX_CACHED_CERTIFICATES: usize = 1024;
+
 /// Serves a leaf certificate for whatever SNI name the client sent.
 #[derive(Debug)]
 pub struct SniResolver {
@@ -161,7 +164,12 @@ impl SniResolver {
             vec![CertificateDer::from(cert), CertificateDer::from(self.ca.der().to_vec())],
             signer,
         ));
-        self.cache.lock().insert(name.to_string(), certified.clone());
+        let mut cache = self.cache.lock();
+        // Every TLS client can name a new host: keep the cache bounded.
+        if cache.len() >= MAX_CACHED_CERTIFICATES {
+            cache.clear();
+        }
+        cache.insert(name.to_string(), certified.clone());
         Some(certified)
     }
 }

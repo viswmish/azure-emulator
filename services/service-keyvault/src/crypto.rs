@@ -8,7 +8,7 @@ use emulator_server::util::{b64url, b64url_decode};
 use pkcs8::{DecodePrivateKey, EncodePrivateKey};
 use rand::RngCore;
 use rsa::traits::{PrivateKeyParts, PublicKeyParts};
-use rsa::{BigUint, Oaep, Pkcs1v15Encrypt, Pkcs1v15Sign, Pss, RsaPrivateKey, RsaPublicKey};
+use rsa::{BoxedUint, Oaep, Pkcs1v15Encrypt, Pkcs1v15Sign, PrivateKey as RsaPrivateKey, PublicKey as RsaPublicKey, Pss};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256, Sha384, Sha512};
 
@@ -68,6 +68,23 @@ impl std::fmt::Debug for Material {
     }
 }
 
+/// The operating system's random number generator, as RustCrypto's key
+/// generation, encryption and PSS signing take it.
+fn os_rng() -> rsa::rand_core::UnwrapErr<getrandom::SysRng> {
+    rsa::rand_core::UnwrapErr(getrandom::SysRng)
+}
+
+/// The minimal big-endian bytes of an integer, as JWKs carry them.
+fn be(n: &BoxedUint) -> Vec<u8> {
+    let bytes = n.to_be_bytes();
+    let start = bytes.iter().position(|b| *b != 0).unwrap_or(bytes.len().saturating_sub(1));
+    bytes[start..].to_vec()
+}
+
+fn uint(bytes: &[u8]) -> BoxedUint {
+    BoxedUint::from_be_slice_vartime(bytes)
+}
+
 fn bad(msg: impl Into<String>) -> KvError {
     KvError::bad(msg)
 }
@@ -89,9 +106,9 @@ fn pad(bytes: Vec<u8>, len: usize) -> Vec<u8> {
 
 macro_rules! ec_public {
     ($crate_:ident, $d:expr) => {{
-        use $crate_::elliptic_curve::sec1::ToEncodedPoint;
+        use $crate_::elliptic_curve::sec1::ToSec1Point;
         let sk = $crate_::SecretKey::from_slice($d).map_err(|_| bad("Invalid EC private key."))?;
-        let pt = sk.public_key().to_encoded_point(false);
+        let pt = sk.public_key().to_sec1_point(false);
         (pt.x().map(|x| x.to_vec()).unwrap_or_default(), pt.y().map(|y| y.to_vec()).unwrap_or_default())
     }};
 }
@@ -108,17 +125,18 @@ impl Material {
         if ![2048, 3072, 4096].contains(&bits) {
             return Err(bad(format!("Invalid key size {bits}: RSA keys must be 2048, 3072 or 4096 bits.")));
         }
-        let k = RsaPrivateKey::new(&mut rand::thread_rng(), bits).map_err(|e| bad(format!("RSA key generation failed: {e}")))?;
+        let k = RsaPrivateKey::new(&mut os_rng(), bits).map_err(|e| bad(format!("RSA key generation failed: {e}")))?;
         Ok(Material::Rsa(Box::new(k)))
     }
 
     pub fn generate_ec(curve: Curve) -> KvResult<Material> {
-        let mut rng = rand::thread_rng();
+        use rsa::Generate;
+        let mut rng = os_rng();
         let d = match curve {
-            Curve::P256 => p256::SecretKey::random(&mut rng).to_bytes().to_vec(),
-            Curve::P256K => k256::SecretKey::random(&mut rng).to_bytes().to_vec(),
-            Curve::P384 => p384::SecretKey::random(&mut rng).to_bytes().to_vec(),
-            Curve::P521 => p521::SecretKey::random(&mut rng).to_bytes().to_vec(),
+            Curve::P256 => p256::SecretKey::generate_from_rng(&mut rng).to_bytes().to_vec(),
+            Curve::P256K => k256::SecretKey::generate_from_rng(&mut rng).to_bytes().to_vec(),
+            Curve::P384 => p384::SecretKey::generate_from_rng(&mut rng).to_bytes().to_vec(),
+            Curve::P521 => p521::SecretKey::generate_from_rng(&mut rng).to_bytes().to_vec(),
         };
         Ok(Material::Ec(curve, d))
     }
@@ -154,22 +172,22 @@ impl Material {
     pub fn jwk(&self, private: bool) -> KvResult<Value> {
         Ok(match self {
             Material::Rsa(k) => {
-                let mut o = json!({ "n": b64url(k.n().to_bytes_be()), "e": b64url(k.e().to_bytes_be()) });
+                let mut o = json!({ "n": b64url(be(k.n())), "e": b64url(be(k.e())) });
                 if private {
                     let primes = k.primes();
-                    o["d"] = json!(b64url(k.d().to_bytes_be()));
+                    o["d"] = json!(b64url(be(k.d())));
                     if primes.len() >= 2 {
-                        o["p"] = json!(b64url(primes[0].to_bytes_be()));
-                        o["q"] = json!(b64url(primes[1].to_bytes_be()));
+                        o["p"] = json!(b64url(be(&primes[0])));
+                        o["q"] = json!(b64url(be(&primes[1])));
                     }
                     if let Some(dp) = k.dp() {
-                        o["dp"] = json!(b64url(dp.to_bytes_be()));
+                        o["dp"] = json!(b64url(be(dp)));
                     }
                     if let Some(dq) = k.dq() {
-                        o["dq"] = json!(b64url(dq.to_bytes_be()));
+                        o["dq"] = json!(b64url(be(dq)));
                     }
-                    if let Some(qi) = k.qinv() {
-                        o["qi"] = json!(b64url(qi.to_bytes_be().1));
+                    if let Some(qi) = k.crt_coefficient() {
+                        o["qi"] = json!(b64url(be(&qi)));
                     }
                 }
                 o
@@ -203,11 +221,11 @@ impl Material {
         let kty = kty.trim_end_matches("-HSM");
         match kty {
             "RSA" => {
-                let n = BigUint::from_bytes_be(&b64u(jwk, "n")?);
-                let e = BigUint::from_bytes_be(&b64u(jwk, "e")?);
-                let d = BigUint::from_bytes_be(&b64u(jwk, "d").map_err(|_| bad("Only private keys can be imported: 'd' is required."))?);
+                let n = uint(&b64u(jwk, "n")?);
+                let e = uint(&b64u(jwk, "e")?);
+                let d = uint(&b64u(jwk, "d").map_err(|_| bad("Only private keys can be imported: 'd' is required."))?);
                 let primes = match (b64u(jwk, "p"), b64u(jwk, "q")) {
-                    (Ok(p), Ok(q)) => vec![BigUint::from_bytes_be(&p), BigUint::from_bytes_be(&q)],
+                    (Ok(p), Ok(q)) => vec![uint(&p), uint(&q)],
                     _ => vec![],
                 };
                 if primes.is_empty() {
@@ -368,13 +386,13 @@ fn gcm_bits(alg: &str) -> Option<usize> {
 
 impl Material {
     pub fn encrypt(&self, alg: &str, pt: &[u8], iv: Option<Vec<u8>>, aad: &[u8]) -> KvResult<Encrypted> {
-        let mut rng = rand::thread_rng();
         match (self, alg) {
             (Material::Rsa(k), _) => {
                 let pk = k.to_public_key();
+                let mut rng = os_rng();
                 let ct = match alg {
-                    "RSA-OAEP" => pk.encrypt(&mut rng, Oaep::new::<sha1::Sha1>(), pt),
-                    "RSA-OAEP-256" => pk.encrypt(&mut rng, Oaep::new::<Sha256>(), pt),
+                    "RSA-OAEP" => pk.encrypt(&mut rng, Oaep::<sha1::Sha1>::new(), pt),
+                    "RSA-OAEP-256" => pk.encrypt(&mut rng, Oaep::<Sha256>::new(), pt),
                     "RSA1_5" => pk.encrypt(&mut rng, Pkcs1v15Encrypt, pt),
                     _ => return Err(unsupported(alg)),
                 }
@@ -384,7 +402,7 @@ impl Material {
             (Material::Oct(key), a) if gcm_bits(a) == Some(key.len()) => {
                 let iv = iv.unwrap_or_else(|| {
                     let mut v = vec![0u8; 12];
-                    rng.fill_bytes(&mut v);
+                    rand::thread_rng().fill_bytes(&mut v);
                     v
                 });
                 if iv.len() != 12 {
@@ -400,8 +418,8 @@ impl Material {
     pub fn decrypt(&self, alg: &str, ct: &[u8], iv: Option<&[u8]>, aad: &[u8], tag: Option<&[u8]>) -> KvResult<Vec<u8>> {
         match (self, alg) {
             (Material::Rsa(k), _) => match alg {
-                "RSA-OAEP" => k.decrypt(Oaep::new::<sha1::Sha1>(), ct),
-                "RSA-OAEP-256" => k.decrypt(Oaep::new::<Sha256>(), ct),
+                "RSA-OAEP" => k.decrypt(Oaep::<sha1::Sha1>::new(), ct),
+                "RSA-OAEP-256" => k.decrypt(Oaep::<Sha256>::new(), ct),
                 "RSA1_5" => k.decrypt(Pkcs1v15Encrypt, ct),
                 _ => return Err(unsupported(alg)),
             }
@@ -459,14 +477,14 @@ impl Material {
         if digest.len() != want {
             return Err(bad(format!("The digest for {alg} must be {want} bytes long.")));
         }
-        let mut rng = rand::thread_rng();
+        let mut rng = os_rng();
         match (self, alg) {
             (Material::Rsa(k), "RS256") => k.sign(Pkcs1v15Sign::new::<Sha256>(), digest),
             (Material::Rsa(k), "RS384") => k.sign(Pkcs1v15Sign::new::<Sha384>(), digest),
             (Material::Rsa(k), "RS512") => k.sign(Pkcs1v15Sign::new::<Sha512>(), digest),
-            (Material::Rsa(k), "PS256") => k.sign_with_rng(&mut rng, Pss::new::<Sha256>(), digest),
-            (Material::Rsa(k), "PS384") => k.sign_with_rng(&mut rng, Pss::new::<Sha384>(), digest),
-            (Material::Rsa(k), "PS512") => k.sign_with_rng(&mut rng, Pss::new::<Sha512>(), digest),
+            (Material::Rsa(k), "PS256") => k.sign_with_rng(&mut rng, Pss::<Sha256>::new(), digest),
+            (Material::Rsa(k), "PS384") => k.sign_with_rng(&mut rng, Pss::<Sha384>::new(), digest),
+            (Material::Rsa(k), "PS512") => k.sign_with_rng(&mut rng, Pss::<Sha512>::new(), digest),
             (Material::Ec(c, d), _) => return ec_sign(*c, d, alg, digest),
             _ => return Err(unsupported(alg)),
         }
@@ -481,9 +499,9 @@ impl Material {
                     "RS256" => pk.verify(Pkcs1v15Sign::new::<Sha256>(), digest, sig),
                     "RS384" => pk.verify(Pkcs1v15Sign::new::<Sha384>(), digest, sig),
                     "RS512" => pk.verify(Pkcs1v15Sign::new::<Sha512>(), digest, sig),
-                    "PS256" => pk.verify(Pss::new::<Sha256>(), digest, sig),
-                    "PS384" => pk.verify(Pss::new::<Sha384>(), digest, sig),
-                    "PS512" => pk.verify(Pss::new::<Sha512>(), digest, sig),
+                    "PS256" => pk.verify(Pss::<Sha256>::new(), digest, sig),
+                    "PS384" => pk.verify(Pss::<Sha384>::new(), digest, sig),
+                    "PS512" => pk.verify(Pss::<Sha512>::new(), digest, sig),
                     _ => return Err(unsupported(alg)),
                 };
                 Ok(r.is_ok())
@@ -608,4 +626,36 @@ mod tests {
         let w = m.wrap("A256KW", &[7u8; 32]).unwrap();
         assert_eq!(m.unwrap("A256KW", &w).unwrap(), vec![7u8; 32]);
     }
+
+    #[test]
+    fn rsa_roundtrip() {
+        let m = Material::generate_rsa(2048).unwrap();
+        assert_eq!(m.key_size(), Some(2048));
+        for alg in ["RSA-OAEP", "RSA-OAEP-256", "RSA1_5"] {
+            let e = m.encrypt(alg, b"secret", None, &[]).unwrap();
+            assert_eq!(m.decrypt(alg, &e.value, None, &[], None).unwrap(), b"secret", "{alg}");
+        }
+        for alg in ["RS256", "RS384", "RS512", "PS256", "PS384", "PS512"] {
+            let digest = hash_for(alg, b"hello");
+            let sig = m.sign(alg, &digest).unwrap();
+            assert!(m.verify(alg, &digest, &sig).unwrap(), "{alg}");
+            assert!(!m.verify(alg, &hash_for(alg, b"other"), &sig).unwrap(), "{alg}");
+        }
+        // Export and import the private JWK; the public parts survive, and the
+        // imported key decrypts what the original encrypted.
+        let mut jwk = m.jwk(true).unwrap();
+        for f in ["n", "e", "d", "p", "q", "dp", "dq", "qi"] {
+            assert!(jwk[f].as_str().is_some_and(|v| !v.is_empty()), "{f}");
+        }
+        assert_eq!(b64url_decode(jwk["e"].as_str().unwrap()).unwrap(), vec![1, 0, 1]);
+        jwk["kty"] = json!("RSA");
+        let back = Material::from_jwk(&jwk).unwrap();
+        assert_eq!(back.jwk(false).unwrap(), m.jwk(false).unwrap());
+        let e = m.encrypt("RSA-OAEP-256", b"moved", None, &[]).unwrap();
+        assert_eq!(back.decrypt("RSA-OAEP-256", &e.value, None, &[], None).unwrap(), b"moved");
+        // PKCS#8 round trip.
+        let der = m.to_pkcs8().unwrap();
+        assert_eq!(Material::from_pkcs8(&der).unwrap().jwk(false).unwrap(), m.jwk(false).unwrap());
+    }
+
 }
