@@ -160,9 +160,22 @@ pub enum Expr {
 struct P {
     t: Vec<Tok>,
     i: usize,
+    /// Nesting depth, counting each operator of a chain (`a OR b OR c`).
+    depth: usize,
 }
 
+/// The deepest SQL expression a filter or action may hold: deeper ones would
+/// overflow the stack when parsed, evaluated or dropped, aborting the emulator.
+pub const MAX_SQL_DEPTH: usize = 512;
+
 impl P {
+    fn bump(&mut self) -> Result<(), String> {
+        self.depth += 1;
+        if self.depth > MAX_SQL_DEPTH {
+            return Err(format!("The SQL expression nests more than {MAX_SQL_DEPTH} levels deep."));
+        }
+        Ok(())
+    }
     fn peek(&self) -> Option<&Tok> {
         self.t.get(self.i)
     }
@@ -190,20 +203,32 @@ impl P {
         }
     }
     fn or(&mut self) -> Result<Expr, String> {
+        let depth_at_entry = self.depth;
         let mut l = self.and()?;
         while self.kw("OR") {
+            self.bump()?;
             l = Expr::Or(Box::new(l), Box::new(self.and()?));
         }
+        self.depth = depth_at_entry;
         Ok(l)
     }
     fn and(&mut self) -> Result<Expr, String> {
+        let depth_at_entry = self.depth;
         let mut l = self.not()?;
         while self.kw("AND") {
+            self.bump()?;
             l = Expr::And(Box::new(l), Box::new(self.not()?));
         }
+        self.depth = depth_at_entry;
         Ok(l)
     }
     fn not(&mut self) -> Result<Expr, String> {
+        self.bump()?;
+        let out = self.not_inner();
+        self.depth -= 1;
+        out
+    }
+    fn not_inner(&mut self) -> Result<Expr, String> {
         if self.kw("NOT") {
             return Ok(Expr::Not(Box::new(self.not()?)));
         }
@@ -260,6 +285,7 @@ impl P {
         Ok(l)
     }
     fn add(&mut self) -> Result<Expr, String> {
+        let depth_at_entry = self.depth;
         let mut l = self.mul()?;
         loop {
             let op = if self.sym("+") {
@@ -267,12 +293,15 @@ impl P {
             } else if self.sym("-") {
                 "-"
             } else {
+                self.depth = depth_at_entry;
                 return Ok(l);
             };
+            self.bump()?;
             l = Expr::Arith(op, Box::new(l), Box::new(self.mul()?));
         }
     }
     fn mul(&mut self) -> Result<Expr, String> {
+        let depth_at_entry = self.depth;
         let mut l = self.unary()?;
         loop {
             let op = if self.sym("*") {
@@ -282,12 +311,20 @@ impl P {
             } else if self.sym("%") {
                 "%"
             } else {
+                self.depth = depth_at_entry;
                 return Ok(l);
             };
+            self.bump()?;
             l = Expr::Arith(op, Box::new(l), Box::new(self.unary()?));
         }
     }
     fn unary(&mut self) -> Result<Expr, String> {
+        self.bump()?;
+        let out = self.unary_inner();
+        self.depth -= 1;
+        out
+    }
+    fn unary_inner(&mut self) -> Result<Expr, String> {
         if self.sym("-") {
             return Ok(Expr::Neg(Box::new(self.unary()?)));
         }
@@ -345,7 +382,7 @@ impl P {
 }
 
 pub fn parse(expr: &str) -> Result<Expr, String> {
-    let mut p = P { t: lex(expr)?, i: 0 };
+    let mut p = P { t: lex(expr)?, i: 0, depth: 0 };
     let e = p.or()?;
     if p.i != p.t.len() {
         return Err(format!("Unexpected text after position {} in the SQL expression.", p.i));
@@ -520,7 +557,7 @@ pub enum Stmt {
 }
 
 pub fn parse_action(s: &str) -> Result<Vec<Stmt>, String> {
-    let mut p = P { t: lex(s)?, i: 0 };
+    let mut p = P { t: lex(s)?, i: 0, depth: 0 };
     let mut out = vec![];
     while p.i < p.t.len() {
         if p.sym(";") {
@@ -706,4 +743,30 @@ mod tests {
         assert!(m2.app_property("color").is_none());
         assert_eq!(m2.properties.subject(), &Value::str("x"));
     }
+
+    /// Debug builds use far larger stack frames than release ones: run deep
+    /// inputs on a thread with room to spare, as the emulator's own workers have.
+    fn with_big_stack(f: impl FnOnce() + Send + 'static) {
+        std::thread::Builder::new().stack_size(256 * 1024 * 1024).spawn(f).unwrap().join().unwrap();
+    }
+
+    #[test]
+    fn deep_expressions_are_refused_not_a_stack_overflow() {
+        with_big_stack(|| {
+            let nested = format!("{}a = 1{}", "(".repeat(50_000), ")".repeat(50_000));
+            assert!(parse(&nested).unwrap_err().contains("levels deep"));
+            let nots = format!("{}a = 1", "NOT ".repeat(50_000));
+            assert!(parse(&nots).unwrap_err().contains("levels deep"));
+            let negs = format!("a = {}1", "-".repeat(50_000));
+            assert!(parse(&negs).unwrap_err().contains("levels deep"));
+            let chain = vec!["a = 1"; 50_000].join(" OR ");
+            assert!(parse(&chain).unwrap_err().contains("levels deep"));
+            let sum = format!("a = {}", vec!["1"; 50_000].join(" + "));
+            assert!(parse(&sum).unwrap_err().contains("levels deep"));
+            let action = format!("SET a = {}1{}", "(".repeat(50_000), ")".repeat(50_000));
+            assert!(parse_action(&action).is_err());
+            assert!(parse(&vec!["a = 1"; 400].join(" OR ")).is_ok());
+        });
+    }
+
 }

@@ -442,13 +442,19 @@ impl fmt::Display for DecodeError {
 pub struct Decoder<'a> {
     buf: &'a [u8],
     pub pos: usize,
+    depth: usize,
 }
+
+/// How deeply values may nest (described values, lists, maps, arrays). Real AMQP
+/// traffic nests a handful of levels; the limit stops a crafted frame from
+/// overflowing the stack, which would abort the whole process.
+pub const MAX_DEPTH: usize = 64;
 
 type R<T> = Result<T, DecodeError>;
 
 impl<'a> Decoder<'a> {
     pub fn new(buf: &'a [u8]) -> Self {
-        Decoder { buf, pos: 0 }
+        Decoder { buf, pos: 0, depth: 0 }
     }
     pub fn remaining(&self) -> usize {
         self.buf.len() - self.pos
@@ -472,6 +478,13 @@ impl<'a> Decoder<'a> {
     }
 
     pub fn value(&mut self) -> R<Value> {
+        self.enter()?;
+        let out = self.value_inner();
+        self.depth -= 1;
+        out
+    }
+
+    fn value_inner(&mut self) -> R<Value> {
         let code = self.u8()?;
         if code == 0x00 {
             let d = self.value()?;
@@ -481,7 +494,22 @@ impl<'a> Decoder<'a> {
         self.typed(code)
     }
 
+    fn enter(&mut self) -> R<()> {
+        if self.depth >= MAX_DEPTH {
+            return Err(DecodeError(format!("values nest more than {MAX_DEPTH} levels deep")));
+        }
+        self.depth += 1;
+        Ok(())
+    }
+
     fn typed(&mut self, code: u8) -> R<Value> {
+        self.enter()?;
+        let out = self.typed_inner(code);
+        self.depth -= 1;
+        out
+    }
+
+    fn typed_inner(&mut self, code: u8) -> R<Value> {
         Ok(match code {
             0x40 => Value::Null,
             0x41 => Value::Bool(true),
@@ -548,6 +576,10 @@ impl<'a> Decoder<'a> {
                 if end > self.buf.len() {
                     return Err(DecodeError("compound value overruns its buffer".into()));
                 }
+                // Every element takes at least one byte.
+                if count > size {
+                    return Err(DecodeError(format!("compound value claims {count} elements in {size} bytes")));
+                }
                 let mut items = Vec::with_capacity(count.min(1024));
                 for _ in 0..count {
                     items.push(self.value()?);
@@ -573,6 +605,14 @@ impl<'a> Decoder<'a> {
                     (s.saturating_sub(4), self.u32()? as usize)
                 };
                 let end = self.pos + size;
+                if end > self.buf.len() {
+                    return Err(DecodeError("array overruns its buffer".into()));
+                }
+                // Elements of zero-width types (null, true, ...) take no bytes, so the
+                // count alone could ask for billions of them: hold it to the size.
+                if count > size {
+                    return Err(DecodeError(format!("array claims {count} elements in {size} bytes")));
+                }
                 let mut ctor = self.u8()?;
                 let mut descriptor = None;
                 if ctor == 0x00 {
@@ -587,9 +627,7 @@ impl<'a> Decoder<'a> {
                         None => v,
                     });
                 }
-                if end <= self.buf.len() {
-                    self.pos = end;
-                }
+                self.pos = end;
                 Value::Array(items)
             }
             other => return Err(DecodeError(format!("unknown type constructor 0x{other:02x}"))),
@@ -631,5 +669,39 @@ mod tests {
             }
         }
         assert_eq!(back, v);
+    }
+
+    #[test]
+    fn deep_nesting_is_refused_not_a_stack_overflow() {
+        let mut b = Vec::new();
+        for _ in 0..100_000 {
+            b.extend_from_slice(&[0xc0, 0xff, 0x01]);
+        }
+        b.push(0x40);
+        let err = from_bytes(&b).unwrap_err();
+        assert!(err.0.contains("nest"), "{}", err.0);
+        let described = [vec![0x00u8; 100_000], vec![0x40]].concat();
+        assert!(from_bytes(&described).is_err());
+        let mut arrays = Vec::new();
+        for _ in 0..100_000 {
+            arrays.extend_from_slice(&[0xe0, 0xff, 0x01]);
+        }
+        assert!(from_bytes(&arrays).is_err());
+    }
+
+    #[test]
+    fn element_counts_are_held_to_the_size() {
+        // array32 of 200 million zero-width nulls in ten bytes.
+        let b = [0xf0, 0, 0, 0, 4, 0x0b, 0xeb, 0xc2, 0x00, 0x40];
+        assert!(from_bytes(&b).is_err());
+        // list32 claiming more elements than bytes.
+        let b = [0xd0, 0, 0, 0, 5, 0xff, 0xff, 0xff, 0xff, 0x40];
+        assert!(from_bytes(&b).is_err());
+        // Moderate nesting still decodes.
+        let mut v = Value::Null;
+        for _ in 0..20 {
+            v = Value::List(vec![v]);
+        }
+        assert_eq!(from_bytes(&to_bytes(&v)).unwrap(), v);
     }
 }

@@ -128,6 +128,41 @@ pub fn is_emulated_host(host: &str) -> bool {
     AZURE_HOST_SUFFIXES.iter().any(|s| host == *s || host.ends_with(&format!(".{s}")))
 }
 
+/// Environment variable naming extra host names (comma-separated; a leading `.`
+/// or `*.` allows every subdomain) that requests may address, for `/etc/hosts`
+/// set-ups that use a domain other than Azure's or `localhost`.
+pub const ALLOWED_HOSTS_ENV: &str = "EMULATOR_ALLOWED_HOSTS";
+
+fn extra_allowed_hosts() -> &'static [String] {
+    static EXTRA: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    EXTRA.get_or_init(|| {
+        std::env::var(ALLOWED_HOSTS_ENV)
+            .unwrap_or_default()
+            .split(',')
+            .map(|h| h.trim().trim_end_matches('.').to_ascii_lowercase())
+            .filter(|h| !h.is_empty())
+            .collect()
+    })
+}
+
+/// Whether a request whose `Host` names `host` may be served.
+///
+/// A browser page on another site can make its own domain resolve to 127.0.0.1
+/// (DNS rebinding) and then talk to the emulator as a same-origin page. Its
+/// requests still carry the attacker's host name in `Host`, so only host names
+/// the emulator serves are accepted: IP literals, `localhost`, Azure's domains,
+/// and anything listed in `EMULATOR_ALLOWED_HOSTS`.
+pub fn is_allowed_request_host(host: &str) -> bool {
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    if host.is_empty() || is_emulated_host(&host) {
+        return true;
+    }
+    extra_allowed_hosts().iter().any(|allowed| match allowed.strip_prefix("*.").or_else(|| allowed.strip_prefix('.')) {
+        Some(suffix) => host == suffix || host.ends_with(&format!(".{suffix}")),
+        None => host == *allowed,
+    })
+}
+
 /// A host with no resource in it: an IP literal or `localhost`.
 pub fn is_bare_host(host: &str) -> bool {
     let h = host.trim_start_matches('[').trim_end_matches(']');

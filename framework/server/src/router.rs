@@ -192,6 +192,23 @@ impl MultiServiceRouter {
             .or_else(|| parts.headers.get(http::header::HOST).and_then(|h| h.to_str().ok()).map(str::to_string))
             .or_else(|| parts.uri.authority().map(|a| a.to_string()))
             .unwrap_or_else(|| self.endpoints.read().main_authority.clone());
+        // A CONNECT tunnel's host was checked when it opened; a direct request's
+        // Host must name the emulator, which defeats DNS rebinding.
+        if conn.tunnel_authority.is_none() && !routing::is_allowed_request_host(&routing::host_only(&authority)) {
+            let mut resp = errors::json_error(
+                StatusCode::MISDIRECTED_REQUEST,
+                "HostNotAllowed",
+                &format!(
+                    "The emulator does not serve the host '{}'. It answers only for IP addresses, localhost and Azure host names, \
+                     so that a web page cannot reach it through DNS rebinding. Add the host to {} (comma-separated) to allow it.",
+                    routing::host_only(&authority),
+                    routing::ALLOWED_HOSTS_ENV
+                ),
+                &request_id,
+            );
+            finish_headers(&mut resp, &parts.headers, &request_id);
+            return resp;
+        }
         let raw_path = {
             let p = parts.uri.path();
             if p.is_empty() { "/".to_string() } else { p.to_string() }

@@ -200,6 +200,24 @@ enabled = false
 | `GET /__admin/console` | the request console (open it in a browser) |
 | `POST /__admin/console/send` | the console's relay: runs one request in process |
 
+### Browser and certificate safety
+
+- **Host names.** The emulator only answers requests whose `Host` is an IP address,
+  `localhost` (and its subdomains), `host.docker.internal` or an Azure host name. This
+  stops a web page from reaching it through DNS rebinding. Other names get
+  `421 HostNotAllowed`. If you map your own domain to the emulator in `/etc/hosts`, list
+  it in `EMULATOR_ALLOWED_HOSTS` (comma-separated; `*.example.test` allows subdomains).
+- **Admin posts.** `POST /__admin/reset` refuses requests that carry another site's
+  `Origin` (or `Origin: null`), so a form on a web page cannot wipe your data.
+- **Certificate authority.** The CA is valid for five years and carries name constraints:
+  it can only vouch for Azure's domains, `localhost`, `host.docker.internal`, loopback and
+  private IP addresses. If `ca-key.pem` ever leaked, it could not be used against any
+  other web site. A CA made by an earlier version (without the constraints) is replaced
+  on start, with a warning: trust the new `ca.pem`, and remove the old
+  "Azure Emulator Local CA" from your trust stores. On Windows, the Start menu's
+  *Trust the emulator certificate* does both. HTTPS to a custom domain from
+  `EMULATOR_ALLOWED_HOSTS` is not covered by the CA; use plain HTTP for those.
+
 ## Authentication
 
 Authentication is on by default and checked the way Azure checks it: Entra ID bearer

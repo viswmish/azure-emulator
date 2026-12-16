@@ -88,6 +88,14 @@ fn cross_site(headers: &HeaderMap) -> bool {
     origin != "null" && !origin_authority.eq_ignore_ascii_case(host)
 }
 
+/// Like [`cross_site`], but an opaque origin (`Origin: null`, sent by sandboxed
+/// frames and some redirects) also counts as cross-site. For admin routes a
+/// simple cross-site request can reach without a CORS preflight.
+pub fn cross_site_strict(headers: &HeaderMap) -> bool {
+    let origin = headers.get(http::header::ORIGIN).and_then(|v| v.to_str().ok());
+    origin.is_some_and(|o| o.eq_ignore_ascii_case("null")) || cross_site(headers)
+}
+
 /// `POST /__admin/console/send`.
 pub async fn send(router: &MultiServiceRouter, headers: &HeaderMap, body: &Bytes) -> Response {
     let ct = headers.get(http::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("");
