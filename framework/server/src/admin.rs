@@ -30,6 +30,15 @@ pub async fn handle(
         ("GET", "/__admin/console") => crate::console::page(),
         ("POST", "/__admin/console/send") => crate::console::send(router, headers, body).await,
         ("POST", "/__admin/reset") => {
+            // A form on any web site can POST here without a CORS preflight.
+            if crate::console::cross_site_strict(headers) {
+                return crate::errors::json_error(
+                    StatusCode::FORBIDDEN,
+                    "CrossSiteRequestRefused",
+                    "POST /__admin/reset only accepts requests without an Origin header or from the emulator's own pages.",
+                    request_id,
+                );
+            }
             router.reset();
             json_response(StatusCode::OK, &json!({ "reset": true }))
         }

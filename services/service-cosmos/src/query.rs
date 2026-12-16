@@ -247,9 +247,25 @@ const RESERVED: &[&str] = &[
 struct Parser {
     toks: Vec<Tok>,
     pos: usize,
+    /// How deep the expression being parsed nests, counting each operator of a
+    /// chain (`a OR b OR c` builds a left-deep tree), so the tree it builds stays
+    /// shallow enough to evaluate and drop without overflowing the stack.
+    depth: usize,
 }
 
+/// The deepest expression a query may hold. Crafted queries nested deeper than
+/// this would otherwise overflow the stack and abort the emulator.
+pub const MAX_QUERY_DEPTH: usize = 600;
+
 impl Parser {
+    fn bump(&mut self) -> Result<(), String> {
+        self.depth += 1;
+        if self.depth > MAX_QUERY_DEPTH {
+            return Err(format!("The query is too complex: its expressions nest more than {MAX_QUERY_DEPTH} levels deep."));
+        }
+        Ok(())
+    }
+
     fn peek(&self) -> Option<&Tok> {
         self.toks.get(self.pos)
     }
@@ -331,6 +347,13 @@ impl Parser {
     }
 
     fn query(&mut self) -> Result<Query, String> {
+        self.bump()?;
+        let out = self.query_inner();
+        self.depth -= 1;
+        out
+    }
+
+    fn query_inner(&mut self) -> Result<Query, String> {
         self.expect_kw("SELECT")?;
         let distinct = self.eat_kw("DISTINCT");
         let top = if self.eat_kw("TOP") { Some(self.primary()?) } else { None };
@@ -447,6 +470,13 @@ impl Parser {
     }
 
     fn expr(&mut self) -> Result<Expr, String> {
+        self.bump()?;
+        let out = self.expr_inner();
+        self.depth -= 1;
+        out
+    }
+
+    fn expr_inner(&mut self) -> Result<Expr, String> {
         let cond = self.coalesce()?;
         if self.eat_sym("?") {
             let a = self.expr()?;
@@ -458,30 +488,46 @@ impl Parser {
     }
 
     fn coalesce(&mut self) -> Result<Expr, String> {
+        let depth_at_entry = self.depth;
         let mut l = self.or()?;
         while self.eat_sym("??") {
+            self.bump()?;
             l = Expr::Binary("??", Box::new(l), Box::new(self.or()?));
         }
+        self.depth = depth_at_entry;
         Ok(l)
     }
 
     fn or(&mut self) -> Result<Expr, String> {
+        let depth_at_entry = self.depth;
         let mut l = self.and()?;
         while self.eat_kw("OR") {
+            self.bump()?;
             l = Expr::Binary("OR", Box::new(l), Box::new(self.and()?));
         }
+        self.depth = depth_at_entry;
         Ok(l)
     }
 
     fn and(&mut self) -> Result<Expr, String> {
+        let depth_at_entry = self.depth;
         let mut l = self.not()?;
         while self.eat_kw("AND") {
+            self.bump()?;
             l = Expr::Binary("AND", Box::new(l), Box::new(self.not()?));
         }
+        self.depth = depth_at_entry;
         Ok(l)
     }
 
     fn not(&mut self) -> Result<Expr, String> {
+        self.bump()?;
+        let out = self.not_inner();
+        self.depth -= 1;
+        out
+    }
+
+    fn not_inner(&mut self) -> Result<Expr, String> {
         if self.peek_kw("NOT") && !self.peek_kw_at(1, "IN") && !self.peek_kw_at(1, "BETWEEN") && !self.peek_kw_at(1, "LIKE") {
             self.pos += 1;
             return Ok(Expr::Unary("NOT", Box::new(self.not()?)));
@@ -529,6 +575,7 @@ impl Parser {
     }
 
     fn comparison(&mut self) -> Result<Expr, String> {
+        let depth_at_entry = self.depth;
         let mut l = self.bit_or()?;
         loop {
             let op = match self.peek() {
@@ -537,37 +584,49 @@ impl Parser {
             };
             self.pos += 1;
             let op = if op == "<>" { "!=" } else { op };
+            self.bump()?;
             l = Expr::Binary(op, Box::new(l), Box::new(self.bit_or()?));
         }
+        self.depth = depth_at_entry;
         Ok(l)
     }
 
     fn bit_or(&mut self) -> Result<Expr, String> {
+        let depth_at_entry = self.depth;
         let mut l = self.bit_xor()?;
         while self.peek_sym("|") {
             self.pos += 1;
+            self.bump()?;
             l = Expr::Binary("|", Box::new(l), Box::new(self.bit_xor()?));
         }
+        self.depth = depth_at_entry;
         Ok(l)
     }
 
     fn bit_xor(&mut self) -> Result<Expr, String> {
+        let depth_at_entry = self.depth;
         let mut l = self.bit_and()?;
         while self.eat_sym("^") {
+            self.bump()?;
             l = Expr::Binary("^", Box::new(l), Box::new(self.bit_and()?));
         }
+        self.depth = depth_at_entry;
         Ok(l)
     }
 
     fn bit_and(&mut self) -> Result<Expr, String> {
+        let depth_at_entry = self.depth;
         let mut l = self.shift()?;
         while self.eat_sym("&") {
+            self.bump()?;
             l = Expr::Binary("&", Box::new(l), Box::new(self.shift()?));
         }
+        self.depth = depth_at_entry;
         Ok(l)
     }
 
     fn shift(&mut self) -> Result<Expr, String> {
+        let depth_at_entry = self.depth;
         let mut l = self.additive()?;
         loop {
             let op = match self.peek() {
@@ -575,12 +634,15 @@ impl Parser {
                 _ => break,
             };
             self.pos += 1;
+            self.bump()?;
             l = Expr::Binary(op, Box::new(l), Box::new(self.additive()?));
         }
+        self.depth = depth_at_entry;
         Ok(l)
     }
 
     fn additive(&mut self) -> Result<Expr, String> {
+        let depth_at_entry = self.depth;
         let mut l = self.multiplicative()?;
         loop {
             let op = match self.peek() {
@@ -588,12 +650,15 @@ impl Parser {
                 _ => break,
             };
             self.pos += 1;
+            self.bump()?;
             l = Expr::Binary(op, Box::new(l), Box::new(self.multiplicative()?));
         }
+        self.depth = depth_at_entry;
         Ok(l)
     }
 
     fn multiplicative(&mut self) -> Result<Expr, String> {
+        let depth_at_entry = self.depth;
         let mut l = self.unary()?;
         loop {
             let op = match self.peek() {
@@ -601,12 +666,21 @@ impl Parser {
                 _ => break,
             };
             self.pos += 1;
+            self.bump()?;
             l = Expr::Binary(op, Box::new(l), Box::new(self.unary()?));
         }
+        self.depth = depth_at_entry;
         Ok(l)
     }
 
     fn unary(&mut self) -> Result<Expr, String> {
+        self.bump()?;
+        let out = self.unary_inner();
+        self.depth -= 1;
+        out
+    }
+
+    fn unary_inner(&mut self) -> Result<Expr, String> {
         for op in ["-", "+", "~"] {
             if self.eat_sym(op) {
                 let e = self.unary()?;
@@ -624,19 +698,23 @@ impl Parser {
     }
 
     fn postfix(&mut self) -> Result<Expr, String> {
+        let depth_at_entry = self.depth;
         let mut e = self.primary()?;
         loop {
             if self.eat_sym(".") {
                 let name = self.prop_name()?;
+                self.bump()?;
                 e = Expr::Prop(Box::new(e), name);
             } else if self.eat_sym("[") {
                 let idx = self.expr()?;
                 self.expect_sym("]")?;
+                self.bump()?;
                 e = Expr::Index(Box::new(e), Box::new(idx));
             } else {
                 break;
             }
         }
+        self.depth = depth_at_entry;
         Ok(e)
     }
 
@@ -758,7 +836,7 @@ impl Parser {
 }
 
 pub fn parse(q: &str) -> Result<Query, String> {
-    let mut p = Parser { toks: lex(q)?, pos: 0 };
+    let mut p = Parser { toks: lex(q)?, pos: 0, depth: 0 };
     let query = p.query()?;
     if p.pos != p.toks.len() {
         return Err(p.error());
@@ -1880,4 +1958,39 @@ mod tests {
         assert!(parse("SELECT FROM c").is_err());
         assert!(parse("SELECT * FROM c WHERE").is_err());
     }
+
+    /// Debug builds use far larger stack frames than release ones: run deep
+    /// inputs on a thread with room to spare, as the emulator's own workers have.
+    fn with_big_stack(f: impl FnOnce() + Send + 'static) {
+        std::thread::Builder::new().stack_size(256 * 1024 * 1024).spawn(f).unwrap().join().unwrap();
+    }
+
+    #[test]
+    fn deep_queries_are_refused_not_a_stack_overflow() {
+        with_big_stack(|| {
+            let deep = |open: &str, close: &str, n: usize| format!("SELECT * FROM c WHERE {}1{}", open.repeat(n), close.repeat(n));
+            for q in [deep("(", ")", 50_000), deep("NOT ", "", 50_000), deep("- ", "", 50_000), deep("(SELECT VALUE ", ")", 20_000)] {
+                let err = parse(&q).unwrap_err();
+                assert!(err.contains("too complex"), "{err}");
+            }
+            let chain = format!("SELECT * FROM c WHERE {}", vec!["c.a = 1"; 50_000].join(" OR "));
+            assert!(parse(&chain).unwrap_err().contains("too complex"));
+            let props = format!("SELECT * FROM c WHERE c{} = 1", ".a".repeat(50_000));
+            assert!(parse(&props).unwrap_err().contains("too complex"));
+        });
+    }
+
+    #[test]
+    fn queries_near_the_limit_still_run() {
+        with_big_stack(|| {
+            let chain = format!("SELECT * FROM c WHERE {}", vec!["c.a = 1"; 500].join(" OR "));
+            let q = parse(&chain).unwrap();
+            let docs = [serde_json::json!({"a": 1}), serde_json::json!({"a": 2})];
+            assert_eq!(execute(&q, docs.iter(), &HashMap::new()).unwrap().len(), 1);
+            let nested = format!("SELECT * FROM c WHERE {}c.a = 1{}", "(".repeat(150), ")".repeat(150));
+            let q = parse(&nested).unwrap();
+            assert_eq!(execute(&q, docs.iter(), &HashMap::new()).unwrap().len(), 1);
+        });
+    }
+
 }

@@ -9,6 +9,9 @@ if not exist "%CA%" (
   pause
   exit /b 1
 )
+echo Removing earlier copies of "Azure Emulator Local CA" from your trusted root certificates.
+echo Windows may ask you to confirm each one.
+powershell -NoProfile -Command "Get-ChildItem Cert:\CurrentUser\Root | Where-Object { $_.Subject -like '*CN=Azure Emulator Local CA*' } | Remove-Item"
 echo Adding "Azure Emulator Local CA" to your trusted root certificates.
 echo Windows asks you to confirm.
 certutil -user -addstore Root "%CA%"

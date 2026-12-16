@@ -210,6 +210,11 @@ async fn handle_request(req: http::Request<Incoming>, conn: ConnInfo, ctx: Serve
     }
     let wants_websocket = req.headers().get(http::header::UPGRADE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.eq_ignore_ascii_case("websocket"));
     if wants_websocket && crate::streams::is_amqp_websocket_path(req.uri().path()) {
+        // The upgrade does not pass through `dispatch`: check the Host here too.
+        let host = req.headers().get(http::header::HOST).and_then(|v| v.to_str().ok()).map(routing::host_only).unwrap_or_default();
+        if conn.tunnel_authority.is_none() && !routing::is_allowed_request_host(&host) {
+            return refused_host(&host);
+        }
         if let Some(broker) = crate::streams::amqp_broker(ctx.router.engine()) {
             return amqp_websocket(req, &conn, broker);
         }
@@ -387,12 +392,7 @@ pub fn write_credentials_file(router: &MultiServiceRouter, port: u16) -> Option<
         ca.display(),
     );
     let path = dir.join("emulator_credentials");
-    std::fs::write(&path, text).ok()?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
-    }
+    crate::tls::write_private(&path, &text).ok()?;
     Some(path)
 }
 

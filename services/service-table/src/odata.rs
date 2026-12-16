@@ -165,9 +165,23 @@ fn hex(s: &str) -> Option<Vec<u8>> {
 struct Parser {
     toks: Vec<Tok>,
     pos: usize,
+    /// Nesting depth, counting each operator of an `and`/`or` chain.
+    depth: usize,
 }
 
+/// The deepest filter accepted: deeper ones would overflow the stack when parsed,
+/// evaluated or dropped, aborting the emulator.
+pub const MAX_FILTER_DEPTH: usize = 512;
+
 impl Parser {
+    fn bump(&mut self) -> Result<(), String> {
+        self.depth += 1;
+        if self.depth > MAX_FILTER_DEPTH {
+            return Err(format!("the filter nests more than {MAX_FILTER_DEPTH} levels deep"));
+        }
+        Ok(())
+    }
+
     fn peek_word(&self) -> Option<String> {
         match self.toks.get(self.pos) {
             Some(Tok::Ident(w)) => Some(w.to_ascii_lowercase()),
@@ -176,24 +190,37 @@ impl Parser {
     }
 
     fn or(&mut self) -> Result<Expr, String> {
+        let depth_at_entry = self.depth;
         let mut left = self.and()?;
         while self.peek_word().as_deref() == Some("or") {
             self.pos += 1;
+            self.bump()?;
             left = Expr::Or(Box::new(left), Box::new(self.and()?));
         }
+        self.depth = depth_at_entry;
         Ok(left)
     }
 
     fn and(&mut self) -> Result<Expr, String> {
+        let depth_at_entry = self.depth;
         let mut left = self.unary()?;
         while self.peek_word().as_deref() == Some("and") {
             self.pos += 1;
+            self.bump()?;
             left = Expr::And(Box::new(left), Box::new(self.unary()?));
         }
+        self.depth = depth_at_entry;
         Ok(left)
     }
 
     fn unary(&mut self) -> Result<Expr, String> {
+        self.bump()?;
+        let out = self.unary_inner();
+        self.depth -= 1;
+        out
+    }
+
+    fn unary_inner(&mut self) -> Result<Expr, String> {
         if self.peek_word().as_deref() == Some("not") {
             self.pos += 1;
             return Ok(Expr::Not(Box::new(self.unary()?)));
@@ -202,6 +229,13 @@ impl Parser {
     }
 
     fn comparison(&mut self) -> Result<Expr, String> {
+        self.bump()?;
+        let out = self.comparison_inner();
+        self.depth -= 1;
+        out
+    }
+
+    fn comparison_inner(&mut self) -> Result<Expr, String> {
         if self.toks.get(self.pos) == Some(&Tok::LParen) {
             self.pos += 1;
             let e = self.or()?;
@@ -246,7 +280,7 @@ pub fn parse(s: &str) -> Result<Expr, String> {
     if toks.is_empty() {
         return Err("empty filter".into());
     }
-    let mut p = Parser { toks, pos: 0 };
+    let mut p = Parser { toks, pos: 0, depth: 0 };
     let e = p.or()?;
     if p.pos != p.toks.len() {
         return Err("unexpected trailing tokens".into());
@@ -324,4 +358,26 @@ mod tests {
         assert!(parse("Age eq").is_err());
         assert!(t("PartitionKey eq 'p''1'") == false);
     }
+
+    /// Debug builds use far larger stack frames than release ones: run deep
+    /// inputs on a thread with room to spare, as the emulator's own workers have.
+    fn with_big_stack(f: impl FnOnce() + Send + 'static) {
+        std::thread::Builder::new().stack_size(256 * 1024 * 1024).spawn(f).unwrap().join().unwrap();
+    }
+
+    #[test]
+    fn deep_filters_are_refused_not_a_stack_overflow() {
+        with_big_stack(|| {
+            let nested = format!("{}a eq 1{}", "(".repeat(50_000), ")".repeat(50_000));
+            assert!(parse(&nested).unwrap_err().contains("levels deep"));
+            let nots = format!("{}a eq 1", "not ".repeat(50_000));
+            assert!(parse(&nots).unwrap_err().contains("levels deep"));
+            let chain = vec!["a eq 1"; 50_000].join(" or ");
+            assert!(parse(&chain).unwrap_err().contains("levels deep"));
+            let ok = vec!["a eq 1"; 400].join(" or ");
+            let e = parse(&ok).unwrap();
+            assert!(eval(&e, &|_| Val::Int(1)));
+        });
+    }
+
 }
