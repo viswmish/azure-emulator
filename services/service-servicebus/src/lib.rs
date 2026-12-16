@@ -101,10 +101,11 @@ impl EmulatedService for Service {
     async fn handle(&self, req: ServiceRequest) -> Response {
         let segs: Vec<String> = req.segments();
         let lower: Vec<String> = segs.iter().map(|s| s.to_ascii_lowercase()).collect();
-        if let Some(i) = lower.iter().position(|s| s == "messages") {
-            if i == 1 || (i == 3 && lower[1] == "subscriptions") {
-                return self.messaging(&req, &segs, i).await;
-            }
+        // `<entity>/messages/...`, where the entity may be a subscription or a
+        // dead-letter queue (`queue/$DeadLetterQueue`, `topic/subscriptions/s/$DeadLetterQueue`).
+        let at = (1..lower.len()).find(|&i| lower[i] == "messages" && store::Addr::parse(&segs[..i].join("/")).is_some());
+        if let Some(i) = at {
+            return self.messaging(&req, &segs, i).await;
         }
         let st = self.engine.state::<SbState>();
         let mut st = st.lock();

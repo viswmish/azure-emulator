@@ -558,6 +558,16 @@ fn put_blob(svc: &Service, req: &ServiceRequest, account: &str, container: &str,
     };
     let mut blob = Blob::new(name, kind);
     blob.http = http_props_from(req);
+    // Put Blob also takes the standard headers; the x-ms-blob-* ones win.
+    let std_h = |n: &str| req.h(n).map(str::to_string);
+    if req.h("x-ms-blob-content-type").is_none() {
+        if let Some(t) = std_h("content-type") {
+            blob.http.content_type = Some(t);
+        }
+    }
+    blob.http.content_encoding = blob.http.content_encoding.take().or_else(|| std_h("content-encoding"));
+    blob.http.content_language = blob.http.content_language.take().or_else(|| std_h("content-language"));
+    blob.http.cache_control = blob.http.cache_control.take().or_else(|| std_h("cache-control"));
     blob.meta = meta;
     blob.tags = tags.unwrap_or_default();
     if tier.is_some() {
