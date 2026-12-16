@@ -1,13 +1,22 @@
 // SPDX-License-Identifier: CC0-1.0
 
-//! `/__admin/*`: health, connection info, the CA, stats and reset.
+//! `/__admin/*`: health, connection info, the CA, stats, reset and the request console.
 
 use crate::router::MultiServiceRouter;
+use bytes::Bytes;
+use http::HeaderMap;
 use crate::{json_response, response, Response};
 use http::{Method, StatusCode};
 use serde_json::json;
 
-pub async fn handle(router: &MultiServiceRouter, method: &Method, path: &str, request_id: &str) -> Response {
+pub async fn handle(
+    router: &MultiServiceRouter,
+    method: &Method,
+    path: &str,
+    headers: &HeaderMap,
+    body: &Bytes,
+    request_id: &str,
+) -> Response {
     match (method.as_str(), path.trim_end_matches('/')) {
         ("GET", "/__admin/health") | ("HEAD", "/__admin/health") => json_response(
             StatusCode::OK,
@@ -18,6 +27,8 @@ pub async fn handle(router: &MultiServiceRouter, method: &Method, path: &str, re
             response(StatusCode::OK, "application/x-pem-file", router.certificate_authority().pem().to_string())
         }
         ("GET", "/__admin/stats") => json_response(StatusCode::OK, &router.stats().snapshot()),
+        ("GET", "/__admin/console") => crate::console::page(),
+        ("POST", "/__admin/console/send") => crate::console::send(router, headers, body).await,
         ("POST", "/__admin/reset") => {
             router.reset();
             json_response(StatusCode::OK, &json!({ "reset": true }))
@@ -25,7 +36,7 @@ pub async fn handle(router: &MultiServiceRouter, method: &Method, path: &str, re
         _ => crate::errors::json_error(
             StatusCode::NOT_FOUND,
             "NotFound",
-            "Unknown admin route. Admin routes: GET /__admin/health, /__admin/info, /__admin/ca.pem, /__admin/stats; POST /__admin/reset.",
+            "Unknown admin route. Admin routes: GET /__admin/health, /__admin/info, /__admin/ca.pem, /__admin/stats, /__admin/console; POST /__admin/reset, /__admin/console/send.",
             request_id,
         ),
     }

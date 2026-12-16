@@ -200,7 +200,7 @@ impl MultiServiceRouter {
         let route: Route = routing::resolve(conn.role, &authority, &parts.method, &raw_path, &query, &parts.headers);
 
         let mut resp = if route.key == RouteKey::Admin {
-            crate::admin::handle(self, &parts.method, &raw_path, &request_id).await
+            crate::admin::handle(self, &parts.method, &raw_path, &parts.headers, &body, &request_id).await
         } else {
             self.idle.touch();
             match self.services.get(&route.key).cloned() {

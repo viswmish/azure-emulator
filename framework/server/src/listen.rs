@@ -470,5 +470,6 @@ fn print_banner(router: &MultiServiceRouter, bound: &Bound, settings: &Settings,
         if settings.telemetry { "on" } else { "off" }
     ));
     lines.push("  Admin:           GET /__admin/health, /__admin/info".to_string());
+    lines.push(format!("  Request console: http://{}/__admin/console (open in a browser)", ep.main_authority));
     eprintln!("{}", lines.join("\n"));
 }

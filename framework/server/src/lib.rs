@@ -26,6 +26,7 @@ pub mod arm;
 pub mod auth;
 pub mod cli;
 pub mod config;
+pub mod console;
 pub mod errors;
 pub mod internal;
 pub mod keys;

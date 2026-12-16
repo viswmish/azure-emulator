@@ -147,8 +147,11 @@ version = "0.1.0"
 name = "azure-emulator-router"
 version = "0.1.0"
 dependencies = [
+ "bytes",
  "emulator-server",
  "engine",
+ "http",
+ "serde_json",
  "service-appconfig",
  "service-arm",
  "service-blob",

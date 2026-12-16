@@ -1,0 +1,932 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Azure Emulator · Request console</title>
+<style>
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --line: #e3e6ea; --text: #1f2328; --muted: #656d76;
+  --accent: #0078d4; --accent-2: #e8f2fc; --danger: #c62828; --ok: #1a7f37; --warn: #9a6700;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --get: #1a7f37; --post: #b35900; --put: #0b62c4; --patch: #7b3fb5; --delete: #c62828; --head: #0e7c86; --other: #57606a;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--text); background: var(--bg); display: flex; flex-direction: column; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 5px 10px; }
+button:hover { border-color: #c5cbd2; background: #fafbfc; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+button.primary:hover { background: #106ebe; }
+button.ghost { border-color: transparent; background: transparent; }
+button.ghost:hover { background: #eef1f4; }
+input[type=text], input:not([type]), select, textarea { border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; background: #fff; }
+input:focus, select:focus, textarea:focus { outline: 2px solid #b6d6f5; border-color: var(--accent); }
+
+header.top { display: flex; align-items: center; gap: 10px; padding: 8px 14px; background: #0f2a44; color: #fff; }
+header.top .logo { width: 22px; height: 22px; border-radius: 5px; background: linear-gradient(135deg, #50b0ff, #0078d4); display: grid; place-items: center; font-weight: 700; font-size: 12px; }
+header.top h1 { font-size: 14px; margin: 0; font-weight: 600; }
+header.top .sub { color: #a9c1d9; font-size: 12px; }
+header.top .spacer { flex: 1; }
+header.top button { background: rgba(255,255,255,.08); border-color: rgba(255,255,255,.18); color: #fff; }
+header.top button:hover { background: rgba(255,255,255,.16); }
+header.top .health { font-size: 12px; display: flex; align-items: center; gap: 6px; color: #cfe0f0; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: #999; display: inline-block; }
+.dot.ok { background: #3fb950; } .dot.bad { background: #f85149; }
+
+main { flex: 1; display: flex; min-height: 0; }
+aside { width: 300px; min-width: 240px; background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+aside .tabs { display: flex; border-bottom: 1px solid var(--line); }
+aside .tabs button { flex: 1; border: 0; border-radius: 0; background: none; padding: 9px 0; color: var(--muted); font-weight: 600; border-bottom: 2px solid transparent; }
+aside .tabs button.on { color: var(--accent); border-bottom-color: var(--accent); }
+aside .search { padding: 8px; border-bottom: 1px solid var(--line); }
+aside .search input { width: 100%; }
+aside .list { overflow: auto; flex: 1; padding: 4px 0 20px; }
+.folder > .fhead { display: flex; align-items: center; gap: 6px; padding: 6px 10px; font-weight: 600; cursor: pointer; user-select: none; color: #33393f; }
+.folder > .fhead:hover { background: #f3f5f7; }
+.folder > .fhead .chev { width: 10px; color: var(--muted); transition: transform .12s; }
+.folder.closed > .fhead .chev { transform: rotate(-90deg); }
+.folder.closed > .items { display: none; }
+.folder > .fhead .count { margin-left: auto; color: var(--muted); font-weight: 400; font-size: 11px; }
+.item { display: flex; align-items: center; gap: 8px; padding: 4px 10px 4px 26px; cursor: pointer; white-space: nowrap; }
+.item:hover { background: #f3f5f7; }
+.item.on { background: var(--accent-2); box-shadow: inset 3px 0 0 var(--accent); }
+.item .name { overflow: hidden; text-overflow: ellipsis; flex: 1; }
+.item .del { visibility: hidden; color: var(--muted); padding: 0 4px; border: 0; background: none; }
+.item:hover .del { visibility: visible; }
+.m { font: 700 10px/1 var(--mono); width: 44px; flex: none; text-align: right; letter-spacing: .02em; }
+.m.GET { color: var(--get); } .m.POST { color: var(--post); } .m.PUT { color: var(--put); } .m.PATCH, .m.MERGE { color: var(--patch); }
+.m.DELETE { color: var(--delete); } .m.HEAD { color: var(--head); } .m.RUN { color: #fff; background: var(--accent); border-radius: 3px; padding: 3px 0; text-align: center; }
+.hist .item { padding-left: 10px; }
+.hist .when { color: var(--muted); font-size: 11px; }
+.st { font: 600 11px var(--mono); padding: 1px 5px; border-radius: 4px; }
+.st.s2 { color: var(--ok); background: #e6f4ea; } .st.s3 { color: var(--head); background: #e0f4f5; } .st.s4 { color: var(--warn); background: #fff4d6; } .st.s5, .st.s0 { color: var(--danger); background: #fde8e8; }
+
+section.work { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.reqhead { display: flex; align-items: center; gap: 8px; padding: 10px 14px 0; }
+.reqhead .title { font-size: 15px; font-weight: 600; border: 1px solid transparent; background: transparent; padding: 3px 6px; border-radius: 6px; min-width: 200px; flex: 1; }
+.reqhead .title:hover { border-color: var(--line); }
+.reqhead .crumb { color: var(--muted); }
+.reqhead .dirty { color: var(--post); font-size: 18px; line-height: 1; visibility: hidden; }
+.reqhead .dirty.on { visibility: visible; }
+.urlbar { display: flex; gap: 0; padding: 10px 14px; }
+.urlbar select { border-radius: 6px 0 0 6px; font-weight: 700; font-family: var(--mono); width: 104px; }
+.urlbar input { flex: 1; border-radius: 0; border-left: 0; font-family: var(--mono); font-size: 12.5px; }
+.urlbar .send { border-radius: 0 6px 6px 0; padding: 5px 22px; }
+.urlbar .more { margin-left: 8px; }
+.desc { margin: 0 14px 6px; color: var(--muted); font-size: 12px; }
+.desc:empty { display: none; }
+.split { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.pane { background: var(--panel); border-top: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+.pane.req { flex: 0 0 42%; }
+.pane.res { flex: 1; }
+.ptabs { display: flex; align-items: center; gap: 2px; padding: 0 10px; border-bottom: 1px solid var(--line); }
+.ptabs button { border: 0; background: none; border-radius: 0; padding: 8px 10px; color: var(--muted); font-weight: 600; border-bottom: 2px solid transparent; }
+.ptabs button.on { color: var(--text); border-bottom-color: var(--post); }
+.ptabs .badge:empty { display: none; }
+.ptabs .badge { font-size: 10px; background: #eef1f4; border-radius: 8px; padding: 0 6px; margin-left: 4px; color: var(--muted); }
+.ptabs .right { margin-left: auto; display: flex; gap: 10px; align-items: center; color: var(--muted); font-size: 12px; }
+.pbody { flex: 1; overflow: auto; padding: 10px 14px; min-height: 0; }
+.kv { width: 100%; border-collapse: collapse; }
+.kv td { border: 1px solid var(--line); padding: 0; }
+.kv td.c { width: 30px; text-align: center; }
+.kv td.x { width: 30px; text-align: center; }
+.kv input[type=text] { width: 100%; border: 0; border-radius: 0; font-family: var(--mono); font-size: 12px; padding: 6px 8px; }
+.kv tr.off input[type=text] { color: var(--muted); text-decoration: line-through; }
+.kv th { text-align: left; font-weight: 600; color: var(--muted); font-size: 11px; padding: 4px 8px; border: 1px solid var(--line); background: #fafbfc; }
+.kv button { border: 0; background: none; color: var(--muted); padding: 2px 6px; }
+.hint { color: var(--muted); font-size: 12px; margin: 8px 0; }
+.bodybar { display: flex; gap: 14px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
+.bodybar label { display: flex; gap: 4px; align-items: center; cursor: pointer; }
+.bodybar .r { margin-left: auto; }
+textarea.code { width: 100%; height: calc(100% - 36px); min-height: 120px; font-family: var(--mono); font-size: 12px; resize: none; white-space: pre; tab-size: 2; }
+.authrow { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }
+.authrow input { font-family: var(--mono); font-size: 12px; }
+pre.out { margin: 0; font: 12px/1.5 var(--mono); white-space: pre-wrap; word-break: break-word; }
+.j-k { color: #0550ae; } .j-s { color: #0a3069; } .j-n { color: #953800; } .j-b { color: #8250df; } .j-null { color: #6e7781; }
+.x-t { color: #116329; } .x-a { color: #953800; } .x-v { color: #0a3069; }
+.empty { color: var(--muted); display: grid; place-items: center; height: 100%; text-align: center; }
+.empty kbd { font: 11px var(--mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 1px 5px; background: #fff; }
+.error { color: var(--danger); background: #fdf0f0; border: 1px solid #f3c6c6; border-radius: 6px; padding: 8px 10px; white-space: pre-wrap; font-family: var(--mono); font-size: 12px; }
+.note { color: var(--muted); font-size: 12px; }
+table.hdrs { border-collapse: collapse; width: 100%; font: 12px var(--mono); }
+table.hdrs td { border-bottom: 1px solid var(--line); padding: 4px 8px; vertical-align: top; word-break: break-all; }
+table.hdrs td:first-child { color: var(--muted); width: 32%; }
+table.steps { border-collapse: collapse; width: 100%; }
+table.steps td, table.steps th { border-bottom: 1px solid var(--line); padding: 6px 8px; text-align: left; }
+table.steps th { color: var(--muted); font-size: 11px; font-weight: 600; }
+.modal-bg { position: fixed; inset: 0; background: rgba(15, 25, 35, .35); display: none; align-items: center; justify-content: center; z-index: 10; }
+.modal-bg.on { display: flex; }
+.modal { background: #fff; border-radius: 10px; width: min(760px, 92vw); max-height: 86vh; display: flex; flex-direction: column; box-shadow: 0 12px 40px rgba(0,0,0,.25); }
+.modal h2 { font-size: 15px; margin: 0; padding: 14px 16px; border-bottom: 1px solid var(--line); display: flex; align-items: center; }
+.modal h2 .spacer { flex: 1; }
+.modal .mb { padding: 12px 16px; overflow: auto; }
+.modal .mf { padding: 10px 16px; border-top: 1px solid var(--line); display: flex; gap: 8px; justify-content: flex-end; }
+.toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #1f2328; color: #fff; padding: 8px 14px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 20; }
+.toast.on { opacity: .95; }
+.chip { display: inline-block; font: 11px var(--mono); background: #eef1f4; border-radius: 4px; padding: 0 5px; margin-right: 4px; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo">A</div>
+  <h1>Azure Emulator</h1><span class="sub">Request console</span>
+  <span class="spacer"></span>
+  <span class="health" id="health"><span class="dot"></span><span>connecting…</span></span>
+  <button id="btnEnv" title="Variables used as {{name}} in URLs, headers and bodies">Environment</button>
+  <button id="btnImport">Import</button>
+  <button id="btnExport">Export</button>
+  <button id="btnResetCol" title="Restore the built-in collection">Restore samples</button>
+  <input type="file" id="fileImport" accept="application/json,.json" hidden>
+</header>
+<main>
+  <aside>
+    <div class="tabs"><button class="on" data-side="col">Collection</button><button data-side="hist">History</button></div>
+    <div class="search"><input id="filter" placeholder="Filter requests"></div>
+    <div class="list" id="sideList"></div>
+  </aside>
+  <section class="work">
+    <div class="reqhead">
+      <span class="crumb" id="crumb"></span>
+      <input class="title" id="reqName" spellcheck="false">
+      <span class="dirty" id="dirty" title="Unsaved changes">●</span>
+      <button id="btnSave" title="Save to the collection (Ctrl+S)">Save</button>
+      <button id="btnSaveAs">Save as…</button>
+    </div>
+    <div class="urlbar">
+      <select id="method">
+        <option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option><option>HEAD</option><option>MERGE</option><option>OPTIONS</option>
+      </select>
+      <input id="url" spellcheck="false" placeholder="https://demostore.blob.core.windows.net/docs?restype=container">
+      <button class="primary send" id="btnSend" title="Send (Ctrl+Enter)">Send</button>
+      <button class="more" id="btnCurl" title="Copy this request as a curl command">Copy as curl</button>
+    </div>
+    <div class="desc" id="desc"></div>
+    <div class="split">
+      <div class="pane req">
+        <div class="ptabs" id="reqTabs">
+          <button data-t="params" class="on">Params<span class="badge" id="cParams"></span></button>
+          <button data-t="headers">Headers<span class="badge" id="cHeaders"></span></button>
+          <button data-t="body">Body</button>
+          <button data-t="auth">Auth</button>
+          <button data-t="vars">Extract<span class="badge" id="cVars"></span></button>
+        </div>
+        <div class="pbody" id="reqBody"></div>
+      </div>
+      <div class="pane res">
+        <div class="ptabs" id="resTabs">
+          <button data-t="pretty" class="on">Pretty</button>
+          <button data-t="raw">Raw</button>
+          <button data-t="rheaders">Headers<span class="badge" id="cRes"></span></button>
+          <div class="right" id="resMeta"></div>
+        </div>
+        <div class="pbody" id="resBody"><div class="empty"><div>Pick a request on the left and press <b>Send</b>, or <kbd>Ctrl</kbd>+<kbd>Enter</kbd>.<br><span class="note">Start with <b>ARM → Create all demo resources</b>: the other folders use those resources.</span></div></div></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div class="modal-bg" id="envModal">
+  <div class="modal">
+    <h2>Environment<span class="spacer"></span><button class="ghost" id="envReload" title="Fill subscription, tenant and endpoint from /__admin/info">Reload from emulator</button></h2>
+    <div class="mb">
+      <p class="hint">Use variables as <span class="chip">{{name}}</span> in the URL, headers and body. <span class="chip">{{name|url}}</span> URL-encodes the value and <span class="chip">{{name|b64}}</span> base64-encodes it. Built in: <span class="chip">{{now}}</span> <span class="chip">{{rfc1123}}</span> <span class="chip">{{guid}}</span> <span class="chip">{{timestamp}}</span>. Requests can set variables from their responses (the Extract tab).</p>
+      <div id="envTable"></div>
+    </div>
+    <div class="mf"><button id="envDefaults">Reset to defaults</button><button class="primary" id="envClose">Done</button></div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+// ---------------------------------------------------------------------------
+// Sample collection: the requests of the curl testing guide.
+const ARM = "https://management.azure.com/subscriptions/{{sub}}";
+const RG = ARM + "/resourceGroups/{{rg}}";
+const B = "https://{{storage}}.blob.core.windows.net";
+const Q = "https://{{storage}}.queue.core.windows.net";
+const T = "https://{{storage}}.table.core.windows.net";
+const V = "https://{{vault}}.vault.azure.net";
+const CF = "https://{{config}}.azconfig.io";
+const C = "https://{{cosmos}}.documents.azure.com";
+const N = "https://{{sbns}}.servicebus.windows.net";
+const EG = "https://{{topic}}.{{location}}-1.eventgrid.azure.net";
+const NS = "https://{{egns}}.{{location}}-1.eventgrid.azure.net";
+const J = { "Content-Type": "application/json" };
+const KVJ = { "Content-Type": "application/vnd.microsoft.appconfig.kv+json" };
+const AX = { "Content-Type": "application/atom+xml;type=entry;charset=utf-8" };
+const TJ = { "Accept": "application/json;odata=nometadata", "Content-Type": "application/json" };
+const atom = (inner) => '<entry xmlns="http://www.w3.org/2005/Atom"><content type="application/xml">' + inner + '</content></entry>';
+const SBNS = 'xmlns="http://schemas.microsoft.com/netservices/2010/10/servicebus/connect"';
+const pk = (v) => ({ "x-ms-documentdb-partitionkey": '["' + v + '"]' });
+const SA = "/subscriptions/{{sub}}/resourceGroups/{{rg}}/providers/Microsoft.Storage/storageAccounts/{{storage}}";
+const egEvent = (id, type, subject, total) => ({ id, eventType: type, subject, eventTime: "{{now}}", data: { total }, dataVersion: "1.0" });
+const js = (o) => JSON.stringify(o, null, 2);
+
+let seq = 0;
+function R(name, method, url, o = {}) {
+  const headers = Object.entries(o.h || {}).map(([k, v]) => [k, v, true]);
+  let body = o.body == null ? "" : (typeof o.body === "string" ? o.body : js(o.body));
+  let bodyType = o.type || (o.body == null ? "none" : (typeof o.body === "string" ? "text" : "json"));
+  return { id: o.id || ("s" + (++seq)), name, method, url, headers, body, bodyType, auth: o.auth || "auto",
+           customAuth: o.customAuth || ["Authorization", ""], extract: Object.entries(o.x || {}).map(([k, v]) => [k, v, true]), desc: o.desc || "" };
+}
+function RUN(name, ids, desc) { return { id: "s" + (++seq), name, run: ids, desc }; }
+
+function seedCollection() {
+  seq = 0;
+  const arm = [
+    R("Create resource group", "PUT", RG + "?api-version=2021-04-01", { id: "arm-rg", h: J, body: { location: "{{location}}", tags: { env: "test" } } }),
+    R("Create storage account", "PUT", RG + "/providers/Microsoft.Storage/storageAccounts/{{storage}}?api-version=2023-05-01", { id: "arm-st", h: J, body: { location: "{{location}}", kind: "StorageV2", sku: { name: "Standard_LRS" } } }),
+    R("Create key vault", "PUT", RG + "/providers/Microsoft.KeyVault/vaults/{{vault}}?api-version=2023-07-01", { id: "arm-kv", h: J, body: { location: "{{location}}", properties: { tenantId: "{{tenant}}", sku: { family: "A", name: "standard" }, enableRbacAuthorization: true } } }),
+    R("Create App Configuration store", "PUT", RG + "/providers/Microsoft.AppConfiguration/configurationStores/{{config}}?api-version=2023-03-01", { id: "arm-ac", h: J, body: { location: "{{location}}", sku: { name: "standard" } } }),
+    R("Create Cosmos DB account", "PUT", RG + "/providers/Microsoft.DocumentDB/databaseAccounts/{{cosmos}}?api-version=2024-05-15", { id: "arm-cos", h: J, body: { location: "{{location}}", properties: { databaseAccountOfferType: "Standard", locations: [{ locationName: "{{location}}" }] } } }),
+    R("Create Service Bus namespace", "PUT", RG + "/providers/Microsoft.ServiceBus/namespaces/{{sbns}}?api-version=2021-11-01", { id: "arm-sb", h: J, body: { location: "{{location}}", sku: { name: "Standard" } } }),
+    R("Create Event Grid topic", "PUT", RG + "/providers/Microsoft.EventGrid/topics/{{topic}}?api-version=2022-06-15", { id: "arm-eg", h: J, body: { location: "{{location}}" } }),
+    R("Create Event Grid namespace", "PUT", RG + "/providers/Microsoft.EventGrid/namespaces/{{egns}}?api-version=2023-12-15-preview", { id: "arm-egns", h: J, body: { location: "{{location}}", sku: { name: "Standard", capacity: 1 } } }),
+    R("Create namespace topic", "PUT", RG + "/providers/Microsoft.EventGrid/namespaces/{{egns}}/topics/orders?api-version=2023-12-15-preview", { id: "arm-egnst", h: J, body: { properties: { inputSchema: "CloudEventSchemaV1_0" } } }),
+    R("Create namespace subscription (queue)", "PUT", RG + "/providers/Microsoft.EventGrid/namespaces/{{egns}}/topics/orders/eventSubscriptions/workers?api-version=2023-12-15-preview", { id: "arm-egnss", h: J, body: { properties: { deliveryConfiguration: { deliveryMode: "Queue", queue: { receiveLockDurationInSeconds: 60, maxDeliveryCount: 3 } } } } }),
+  ];
+  const all = RUN("Create all demo resources", arm.map((r) => r.id), "Runs every create request of this folder in order: resource group, storage account, key vault, App Configuration store, Cosmos DB account, Service Bus namespace, Event Grid topic and namespace. The other folders use these resources.");
+  return [
+    { name: "Admin", open: true, items: [
+      R("Health", "GET", "{{endpoint}}/__admin/health", { desc: "200 and the list of running services." }),
+      R("Connection info", "GET", "{{endpoint}}/__admin/info"),
+      R("Usage stats", "GET", "{{endpoint}}/__admin/stats"),
+      R("CA certificate", "GET", "{{endpoint}}/__admin/ca.pem"),
+      R("Reset all state", "POST", "{{endpoint}}/__admin/reset", { desc: "Deletes every resource and message. The CA and this run's client secret stay." }),
+    ] },
+    { name: "Identity", items: [
+      R("OpenID configuration", "GET", "{{endpoint}}/{{tenant}}/v2.0/.well-known/openid-configuration"),
+      R("Signing keys (JWKS)", "GET", "{{endpoint}}/{{tenant}}/discovery/v2.0/keys"),
+      R("Token: client credentials", "POST", "{{endpoint}}/{{tenant}}/oauth2/v2.0/token", { type: "form", body: "grant_type=client_credentials&client_id={{clientId}}&client_secret={{clientSecret|url}}&scope=https%3A%2F%2Fmanagement.azure.com%2F.default", auth: "none", x: { lastToken: "json:access_token" }, desc: "Set clientSecret in Environment first: it is AZURE_CLIENT_SECRET in <home>/<port>/emulator_credentials and changes on every start." }),
+      R("Token: wrong secret (401)", "POST", "{{endpoint}}/{{tenant}}/oauth2/v2.0/token", { type: "form", body: "grant_type=client_credentials&client_id={{clientId}}&client_secret=wrong&scope=https%3A%2F%2Fmanagement.azure.com%2F.default", auth: "none" }),
+      R("Managed identity (IMDS)", "GET", "{{endpoint}}/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https://vault.azure.net", { h: { Metadata: "true" }, auth: "none" }),
+      R("Managed identity (App Service)", "GET", "{{endpoint}}/msi/token?api-version=2019-08-01&resource=https://storage.azure.com", { h: { "X-IDENTITY-HEADER": "any" }, auth: "none" }),
+    ] },
+    { name: "ARM", open: true, items: [all, ...arm,
+      R("List subscriptions", "GET", "https://management.azure.com/subscriptions?api-version=2022-12-01"),
+      R("List locations", "GET", ARM + "/locations?api-version=2022-12-01"),
+      R("Provider: Microsoft.Storage", "GET", ARM + "/providers/Microsoft.Storage?api-version=2021-04-01"),
+      R("List resource groups", "GET", ARM + "/resourcegroups?api-version=2021-04-01"),
+      R("Update resource group tags", "PATCH", RG + "?api-version=2021-04-01", { h: J, body: { tags: { env: "dev", owner: "me" } } }),
+      R("List resources in group", "GET", RG + "/resources?api-version=2021-04-01"),
+      R("Storage: list keys", "POST", RG + "/providers/Microsoft.Storage/storageAccounts/{{storage}}/listKeys?api-version=2023-05-01"),
+      R("Storage: account SAS", "POST", RG + "/providers/Microsoft.Storage/storageAccounts/{{storage}}/listAccountSas?api-version=2023-05-01", { h: J, body: { signedServices: "bqt", signedResourceTypes: "sco", signedPermission: "rwdlacup", signedExpiry: "2030-01-01T00:00:00Z", signedProtocol: "https" }, x: { sas: "json:accountSasToken" } }),
+      R("Service Bus: list keys", "POST", RG + "/providers/Microsoft.ServiceBus/namespaces/{{sbns}}/authorizationRules/RootManageSharedAccessKey/listKeys?api-version=2021-11-01"),
+      R("Event Grid topic: list keys", "POST", RG + "/providers/Microsoft.EventGrid/topics/{{topic}}/listKeys?api-version=2022-06-15", { x: { egKey: "json:key1" } }),
+      R("App Service plan (any resource type)", "PUT", RG + "/providers/Microsoft.Web/serverfarms/demo-plan?api-version=2023-01-01", { h: J, body: { location: "{{location}}", sku: { name: "B1" } } }),
+      R("Delete App Service plan", "DELETE", RG + "/providers/Microsoft.Web/serverfarms/demo-plan?api-version=2023-01-01"),
+      R("Deploy a template (copy loop)", "PUT", RG + "/providers/Microsoft.Resources/deployments/demo-deploy?api-version=2021-04-01", { h: J, body: { properties: { mode: "Incremental", parameters: { prefix: { value: "demo" } }, template: {
+        "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#", contentVersion: "1.0.0.0", parameters: { prefix: { type: "string" } },
+        resources: [{ type: "Microsoft.Storage/storageAccounts", apiVersion: "2023-05-01", name: "[concat(parameters('prefix'), 'store', copyIndex())]", location: "{{location}}", kind: "StorageV2", sku: { name: "Standard_LRS" }, copy: { name: "stores", count: 2 } }],
+        outputs: { first: { type: "string", value: "[concat(parameters('prefix'), 'store0')]" } } } } } }),
+      R("Error: unknown API version", "GET", RG + "/providers/Microsoft.Web/serverfarms/demo-plan?api-version=1999-01-01"),
+    ] },
+    { name: "Blob Storage", items: [
+      R("Create container", "PUT", B + "/docs?restype=container"),
+      R("List containers", "GET", B + "/?comp=list"),
+      R("Upload blob", "PUT", B + "/docs/hello.txt", { h: { "x-ms-blob-type": "BlockBlob", "Content-Type": "text/plain", "x-ms-meta-author": "tester" }, body: "Hello, emulator", type: "raw" }),
+      R("Download blob", "GET", B + "/docs/hello.txt"),
+      R("Download a range", "GET", B + "/docs/hello.txt", { h: { "x-ms-range": "bytes=0-4" } }),
+      R("Blob properties (HEAD)", "HEAD", B + "/docs/hello.txt"),
+      R("List blobs", "GET", B + "/docs?restype=container&comp=list&include=metadata"),
+      R("Set metadata", "PUT", B + "/docs/hello.txt?comp=metadata", { h: { "x-ms-meta-reviewed": "yes" } }),
+      R("Copy blob", "PUT", B + "/docs/hello-copy.txt", { h: { "x-ms-copy-source": B + "/docs/hello.txt" } }),
+      R("Stage block b1", "PUT", B + "/docs/big.txt?comp=block&blockid=YjE%3D", { body: "part one, ", type: "raw" }),
+      R("Stage block b2", "PUT", B + "/docs/big.txt?comp=block&blockid=YjI%3D", { body: "part two", type: "raw" }),
+      R("Commit block list", "PUT", B + "/docs/big.txt?comp=blocklist", { type: "xml", body: '<?xml version="1.0" encoding="utf-8"?>\n<BlockList>\n  <Latest>YjE=</Latest>\n  <Latest>YjI=</Latest>\n</BlockList>' }),
+      R("Create append blob", "PUT", B + "/docs/log.txt", { h: { "x-ms-blob-type": "AppendBlob" } }),
+      R("Append block", "PUT", B + "/docs/log.txt?comp=appendblock", { body: "line {{timestamp}}\n", type: "raw" }),
+      R("Snapshot", "PUT", B + "/docs/hello.txt?comp=snapshot"),
+      R("Acquire lease (15 s)", "PUT", B + "/docs/hello.txt?comp=lease", { h: { "x-ms-lease-action": "acquire", "x-ms-lease-duration": "15" }, x: { leaseId: "header:x-ms-lease-id" } }),
+      R("Release lease", "PUT", B + "/docs/hello.txt?comp=lease", { h: { "x-ms-lease-action": "release", "x-ms-lease-id": "{{leaseId}}" } }),
+      R("Set index tags", "PUT", B + "/docs/big.txt?comp=tags", { type: "xml", body: '<?xml version="1.0" encoding="utf-8"?><Tags><TagSet><Tag><Key>project</Key><Value>alpha</Value></Tag></TagSet></Tags>' }),
+      R("Find blobs by tag", "GET", B + "/?comp=blobs&where=%22project%22%3D%27alpha%27"),
+      R("Read with account SAS (no token)", "GET", B + "/docs/hello.txt?{{sas}}", { auth: "none", desc: "Run ARM → Storage: account SAS first; it saves the token as {{sas}}." }),
+      R("Delete blob", "DELETE", B + "/docs/hello-copy.txt"),
+      R("Error: blob not found", "GET", B + "/docs/nope.txt"),
+    ] },
+    { name: "Queue Storage", items: [
+      R("Create queue", "PUT", Q + "/tasks"),
+      R("List queues", "GET", Q + "/?comp=list"),
+      R("Queue metadata (count)", "HEAD", Q + "/tasks?comp=metadata"),
+      R("Send message", "POST", Q + "/tasks/messages", { type: "xml", body: "<QueueMessage><MessageText>resize image</MessageText></QueueMessage>" }),
+      R("Peek messages", "GET", Q + "/tasks/messages?peekonly=true&numofmessages=32"),
+      R("Receive one (hide 60 s)", "GET", Q + "/tasks/messages?numofmessages=1&visibilitytimeout=60", { x: { messageId: "xml:MessageId", popReceipt: "xml:PopReceipt" } }),
+      R("Update message", "PUT", Q + "/tasks/messages/{{messageId}}?popreceipt={{popReceipt|url}}&visibilitytimeout=0", { type: "xml", body: "<QueueMessage><MessageText>resize image (retry)</MessageText></QueueMessage>", x: { popReceipt: "header:x-ms-popreceipt" } }),
+      R("Delete message", "DELETE", Q + "/tasks/messages/{{messageId}}?popreceipt={{popReceipt|url}}"),
+      R("Clear messages", "DELETE", Q + "/tasks/messages"),
+      R("Delete queue", "DELETE", Q + "/tasks"),
+    ] },
+    { name: "Table Storage", items: [
+      R("Create table", "POST", T + "/Tables", { h: TJ, body: { TableName: "people" } }),
+      R("List tables", "GET", T + "/Tables", { h: { Accept: "application/json;odata=nometadata" } }),
+      R("Insert entity", "POST", T + "/people", { h: TJ, body: { PartitionKey: "eng", RowKey: "1", Name: "Ada", Age: 36 } }),
+      R("Insert (typed, no content)", "POST", T + "/people", { h: { ...TJ, Prefer: "return-no-content" }, body: { PartitionKey: "eng", RowKey: "2", Name: "Linus", Age: 54, Joined: "2020-01-01T00:00:00Z", "Joined@odata.type": "Edm.DateTime" } }),
+      R("Get entity", "GET", T + "/people(PartitionKey='eng',RowKey='1')", { h: { Accept: "application/json;odata=nometadata" } }),
+      R("Query: Age gt 40", "GET", T + "/people()?$filter=Age%20gt%2040&$select=Name,Age", { h: { Accept: "application/json;odata=nometadata" } }),
+      R("Merge entity", "MERGE", T + "/people(PartitionKey='eng',RowKey='1')", { h: { ...TJ, "If-Match": "*" }, body: { Team: "compilers" } }),
+      R("Upsert (insert or replace)", "PUT", T + "/people(PartitionKey='eng',RowKey='3')", { h: TJ, body: { Name: "Barbara" } }),
+      R("Batch (entity group transaction)", "POST", T + "/$batch", { h: { "Content-Type": "multipart/mixed; boundary=batch_1" }, type: "raw", body:
+        ["--batch_1", "Content-Type: multipart/mixed; boundary=changeset_1", "", "--changeset_1", "Content-Type: application/http", "Content-Transfer-Encoding: binary", "",
+         "POST " + T + "/people HTTP/1.1", "Content-Type: application/json", "Accept: application/json;odata=nometadata", "Prefer: return-no-content", "",
+         '{"PartitionKey":"qa","RowKey":"1","Name":"Margaret"}', "--changeset_1", "Content-Type: application/http", "Content-Transfer-Encoding: binary", "",
+         "POST " + T + "/people HTTP/1.1", "Content-Type: application/json", "Accept: application/json;odata=nometadata", "Prefer: return-no-content", "",
+         '{"PartitionKey":"qa","RowKey":"2","Name":"Katherine"}', "--changeset_1--", "--batch_1--", ""].join("\n") }),
+      R("Delete entity", "DELETE", T + "/people(PartitionKey='eng',RowKey='3')", { h: { "If-Match": "*" } }),
+      R("Delete table", "DELETE", T + "/Tables('people')"),
+    ] },
+    { name: "Key Vault", items: [
+      R("Set secret", "PUT", V + "/secrets/db-password?api-version=7.5", { h: J, body: { value: "s3cr3t", contentType: "text/plain", tags: { env: "dev" } } }),
+      R("Get secret", "GET", V + "/secrets/db-password?api-version=7.5"),
+      R("Secret versions", "GET", V + "/secrets/db-password/versions?api-version=7.5"),
+      R("List secrets", "GET", V + "/secrets?api-version=7.5"),
+      R("Disable secret", "PATCH", V + "/secrets/db-password/?api-version=7.5", { h: J, body: { attributes: { enabled: false } } }),
+      R("Enable secret", "PATCH", V + "/secrets/db-password/?api-version=7.5", { h: J, body: { attributes: { enabled: true } } }),
+      R("Delete secret", "DELETE", V + "/secrets/db-password?api-version=7.5"),
+      R("List deleted secrets", "GET", V + "/deletedsecrets?api-version=7.5"),
+      R("Recover deleted secret", "POST", V + "/deletedsecrets/db-password/recover?api-version=7.5"),
+      R("Create RSA key", "POST", V + "/keys/signing/create?api-version=7.5", { h: J, body: { kty: "RSA", key_size: 2048, key_ops: ["sign", "verify", "encrypt", "decrypt", "wrapKey", "unwrapKey"] } }),
+      R("Create EC key", "POST", V + "/keys/ec/create?api-version=7.5", { h: J, body: { kty: "EC", crv: "P-256" } }),
+      R("List keys", "GET", V + "/keys?api-version=7.5"),
+      R("Sign SHA-256('hello')", "POST", V + "/keys/signing/sign?api-version=7.5", { h: J, body: { alg: "RS256", value: "LPJNul-wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ" }, x: { signature: "json:value" } }),
+      R("Verify signature", "POST", V + "/keys/signing/verify?api-version=7.5", { h: J, body: { alg: "RS256", digest: "LPJNul-wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ", value: "{{signature}}" } }),
+      R("Encrypt 'top secret'", "POST", V + "/keys/signing/encrypt?api-version=7.5", { h: J, body: { alg: "RSA-OAEP-256", value: "dG9wIHNlY3JldA" }, x: { ciphertext: "json:value" } }),
+      R("Decrypt", "POST", V + "/keys/signing/decrypt?api-version=7.5", { h: J, body: { alg: "RSA-OAEP-256", value: "{{ciphertext}}" } }),
+      R("Rotate key", "POST", V + "/keys/signing/rotate?api-version=7.5"),
+      R("Create self-signed certificate", "POST", V + "/certificates/web/create?api-version=7.5", { h: J, body: { policy: { key_props: { kty: "RSA", key_size: 2048, exportable: true }, secret_props: { contentType: "application/x-pem-file" }, x509_props: { subject: "CN=demo.example.com", validity_months: 12 }, issuer: { name: "Self" } } } }),
+      R("Certificate operation", "GET", V + "/certificates/web/pending?api-version=7.5"),
+      R("Get certificate", "GET", V + "/certificates/web?api-version=7.5"),
+      R("Error: secret not found", "GET", V + "/secrets/nope?api-version=7.5"),
+    ] },
+    { name: "App Configuration", items: [
+      R("Set key-value", "PUT", CF + "/kv/app:color?api-version=1.0", { h: KVJ, body: { value: "blue", content_type: "text/plain", tags: { team: "web" } } }),
+      R("Set labeled value (prod)", "PUT", CF + "/kv/app:color?label=prod&api-version=1.0", { h: KVJ, body: { value: "green" } }),
+      R("Get key-value", "GET", CF + "/kv/app:color?api-version=1.0", { x: { kvEtag: "header:etag" } }),
+      R("Get labeled value", "GET", CF + "/kv/app:color?label=prod&api-version=1.0"),
+      R("List app:*", "GET", CF + "/kv?key=app:*&api-version=1.0"),
+      R("List keys", "GET", CF + "/keys?api-version=1.0"),
+      R("List labels", "GET", CF + "/labels?api-version=1.0"),
+      R("Revisions", "GET", CF + "/revisions?key=app:color&api-version=1.0"),
+      R("Conditional get (304)", "GET", CF + "/kv/app:color?api-version=1.0", { h: { "If-None-Match": "{{kvEtag}}" } }),
+      R("Lock key", "PUT", CF + "/locks/app:color?api-version=1.0"),
+      R("Unlock key", "DELETE", CF + "/locks/app:color?api-version=1.0"),
+      R("Feature flag: beta", "PUT", CF + "/kv/.appconfig.featureflag%2Fbeta?api-version=1.0", { h: KVJ, body: { value: '{"id":"beta","enabled":true,"conditions":{"client_filters":[]}}', content_type: "application/vnd.microsoft.appconfig.ff+json;charset=utf-8" } }),
+      R("Create snapshot", "PUT", CF + "/snapshots/release-1?api-version=2023-10-01", { h: { "Content-Type": "application/vnd.microsoft.appconfig.snapshot+json" }, body: { filters: [{ key: "app:*" }] } }),
+      R("Get snapshot", "GET", CF + "/snapshots/release-1?api-version=2023-10-01"),
+      R("Key-values in snapshot", "GET", CF + "/kv?snapshot=release-1&api-version=2023-10-01"),
+      R("Delete labeled value", "DELETE", CF + "/kv/app:color?label=prod&api-version=1.0"),
+    ] },
+    { name: "Cosmos DB", items: [
+      R("Account", "GET", C + "/"),
+      R("Create database", "POST", C + "/dbs", { h: J, body: { id: "shop" } }),
+      R("Create container", "POST", C + "/dbs/shop/colls", { h: J, body: { id: "orders", partitionKey: { paths: ["/customer"], kind: "Hash", version: 2 } } }),
+      R("Create document (alice)", "POST", C + "/dbs/shop/colls/orders/docs", { h: { ...J, ...pk("alice") }, body: { id: "1", customer: "alice", total: 25 } }),
+      R("Create document (bob)", "POST", C + "/dbs/shop/colls/orders/docs", { h: { ...J, ...pk("bob") }, body: { id: "3", customer: "bob", total: 90 } }),
+      R("Upsert document", "POST", C + "/dbs/shop/colls/orders/docs", { h: { ...J, ...pk("bob"), "x-ms-documentdb-is-upsert": "true" }, body: { id: "3", customer: "bob", total: 95 } }),
+      R("Read document", "GET", C + "/dbs/shop/colls/orders/docs/1", { h: pk("alice") }),
+      R("Query (cross-partition)", "POST", C + "/dbs/shop/colls/orders/docs", { h: { "Content-Type": "application/query+json", "x-ms-documentdb-isquery": "true", "x-ms-documentdb-query-enablecrosspartition": "true" }, body: { query: "SELECT c.id, c.total FROM c WHERE c.total > @min ORDER BY c.total DESC", parameters: [{ name: "@min", value: 50 }] } }),
+      R("Aggregate in one partition", "POST", C + "/dbs/shop/colls/orders/docs", { h: { "Content-Type": "application/query+json", "x-ms-documentdb-isquery": "true", ...pk("alice") }, body: { query: "SELECT VALUE SUM(c.total) FROM c" } }),
+      R("Replace document", "PUT", C + "/dbs/shop/colls/orders/docs/1", { h: { ...J, ...pk("alice") }, body: { id: "1", customer: "alice", total: 30 } }),
+      R("Patch document", "PATCH", C + "/dbs/shop/colls/orders/docs/1", { h: { "Content-Type": "application/json_patch+json", ...pk("alice") }, body: { operations: [{ op: "incr", path: "/total", value: 5 }, { op: "add", path: "/status", value: "paid" }] } }),
+      R("Change feed", "GET", C + "/dbs/shop/colls/orders/docs", { h: { "A-IM": "Incremental feed", "x-ms-documentdb-partitionkeyrangeid": "0" } }),
+      R("List databases", "GET", C + "/dbs"),
+      R("Partition key ranges", "GET", C + "/dbs/shop/colls/orders/pkranges"),
+      R("Delete document", "DELETE", C + "/dbs/shop/colls/orders/docs/3", { h: pk("bob") }),
+      R("Error: wrong partition key", "GET", C + "/dbs/shop/colls/orders/docs/1", { h: pk("bob") }),
+    ] },
+    { name: "Service Bus", items: [
+      R("Create queue", "PUT", N + "/tasks?api-version=2021-05", { h: AX, type: "raw", body: atom("<QueueDescription " + SBNS + "><LockDuration>PT30S</LockDuration><MaxDeliveryCount>3</MaxDeliveryCount></QueueDescription>") }),
+      R("Get queue", "GET", N + "/tasks?api-version=2021-05"),
+      R("List queues", "GET", N + "/$Resources/Queues?api-version=2021-05"),
+      R("Send message", "POST", N + "/tasks/messages", { h: { "Content-Type": "text/plain", BrokerProperties: '{"Label":"resize","MessageId":"m1","TimeToLive":3600}', priority: "high" }, body: "resize image", type: "raw" }),
+      R("Send batch", "POST", N + "/tasks/messages", { h: { "Content-Type": "application/vnd.microsoft.servicebus.json" }, type: "raw", body: js([{ Body: "send email", BrokerProperties: { Label: "email" }, UserProperties: { attempt: 1 } }, { Body: "third" }]) }),
+      R("Peek-lock receive", "POST", N + "/tasks/messages/head?timeout=5", { x: { lockUrl: "header:location" }, desc: "Saves the lock's URL as {{lockUrl}} for complete, abandon and renew." }),
+      R("Renew lock", "POST", "{{lockUrl}}"),
+      R("Abandon (unlock, delivery count +1)", "PUT", "{{lockUrl}}"),
+      R("Peek-lock receive again", "POST", N + "/tasks/messages/head?timeout=5", { x: { lockUrl: "header:location" } }),
+      R("Complete (remove)", "DELETE", "{{lockUrl}}"),
+      R("Receive and delete", "DELETE", N + "/tasks/messages/head?timeout=5"),
+      R("Receive from dead-letter queue", "DELETE", N + "/tasks/$DeadLetterQueue/messages/head?timeout=2"),
+      R("Create topic", "PUT", N + "/events?api-version=2021-05", { h: AX, type: "raw", body: atom("<TopicDescription " + SBNS + "/>") }),
+      R("Create subscription: all", "PUT", N + "/events/subscriptions/all?api-version=2021-05", { h: AX, type: "raw", body: atom("<SubscriptionDescription " + SBNS + "/>") }),
+      R("Create subscription: errors", "PUT", N + "/events/subscriptions/errors?api-version=2021-05", { h: AX, type: "raw", body: atom("<SubscriptionDescription " + SBNS + "/>") }),
+      R("Delete default rule (errors)", "DELETE", N + "/events/subscriptions/errors/rules/$Default?api-version=2021-05"),
+      R("Add SQL rule: level = 'error'", "PUT", N + "/events/subscriptions/errors/rules/errors-only?api-version=2021-05", { h: AX, type: "raw", body: atom("<RuleDescription " + SBNS + ' xmlns:i="http://www.w3.org/2001/XMLSchema-instance"><Filter i:type="SqlFilter"><SqlExpression>level = \'error\'</SqlExpression></Filter></RuleDescription>') }),
+      R("Publish (level: warning)", "POST", N + "/events/messages", { h: { level: "warning", "Content-Type": "text/plain" }, body: "disk almost full", type: "raw" }),
+      R("Publish (level: error)", "POST", N + "/events/messages", { h: { level: "error", "Content-Type": "text/plain" }, body: "disk full", type: "raw" }),
+      R("Receive: subscription all", "DELETE", N + "/events/subscriptions/all/messages/head?timeout=1"),
+      R("Receive: subscription errors", "DELETE", N + "/events/subscriptions/errors/messages/head?timeout=1"),
+      R("List subscriptions", "GET", N + "/events/subscriptions?api-version=2021-05"),
+      R("Delete queue", "DELETE", N + "/tasks?api-version=2021-05"),
+    ] },
+    { name: "Event Grid", items: [
+      R("Create queue 'orders' (destination)", "PUT", Q + "/orders"),
+      R("Subscribe queue: big orders only", "PUT", RG + "/providers/Microsoft.EventGrid/topics/{{topic}}/providers/Microsoft.EventGrid/eventSubscriptions/big-orders?api-version=2022-06-15", { h: J, body: { properties: { destination: { endpointType: "StorageQueue", properties: { resourceId: SA, queueName: "orders" } }, filter: { includedEventTypes: ["Order.Placed"], advancedFilters: [{ operatorType: "NumberGreaterThan", key: "data.total", value: 100 }] } } } }),
+      R("Publish three events", "POST", EG + "/api/events?api-version=2018-01-01", { h: J, body: [egEvent("1", "Order.Placed", "/orders/1", 250), egEvent("2", "Order.Placed", "/orders/2", 20), egEvent("3", "Order.Shipped", "/orders/1", 250)], desc: "Auto auth sends an Entra token. To use the topic key, set Auth to Custom header aeg-sas-key: {{egKey}} (ARM → Event Grid topic: list keys)." }),
+      R("Read delivered events", "GET", Q + "/orders/messages?numofmessages=32", { desc: "Each message is one event, base64-encoded JSON. Only event 1 passes the filter." }),
+      R("List event subscriptions", "GET", RG + "/providers/Microsoft.EventGrid/topics/{{topic}}/providers/Microsoft.EventGrid/eventSubscriptions?api-version=2022-06-15"),
+      R("Create system topic (storage)", "PUT", RG + "/providers/Microsoft.EventGrid/systemTopics/store-events?api-version=2022-06-15", { h: J, body: { location: "{{location}}", properties: { source: SA, topicType: "Microsoft.Storage.StorageAccounts" } } }),
+      R("Create queue 'uploads'", "PUT", Q + "/uploads"),
+      R("Subscribe: BlobCreated → uploads", "PUT", RG + "/providers/Microsoft.EventGrid/systemTopics/store-events/eventSubscriptions/new-blobs?api-version=2022-06-15", { h: J, body: { properties: { destination: { endpointType: "StorageQueue", properties: { resourceId: SA, queueName: "uploads" } }, filter: { includedEventTypes: ["Microsoft.Storage.BlobCreated"] } } } }),
+      R("Upload a blob (raises BlobCreated)", "PUT", B + "/docs/report.txt", { h: { "x-ms-blob-type": "BlockBlob", "Content-Type": "text/plain" }, body: "numbers", type: "raw" }),
+      R("Read storage events", "GET", Q + "/uploads/messages?numofmessages=32"),
+      R("Namespace: publish one", "POST", NS + "/topics/orders:publish?api-version=2023-11-01", { h: { "Content-Type": "application/cloudevents+json; charset=utf-8" }, body: { specversion: "1.0", id: "o1", source: "/shop", type: "Order.Placed", data: { total: 42 } } }),
+      R("Namespace: publish batch", "POST", NS + "/topics/orders:publish?api-version=2023-11-01", { h: { "Content-Type": "application/cloudevents-batch+json; charset=utf-8" }, body: [{ specversion: "1.0", id: "o2", source: "/shop", type: "Order.Placed", data: { total: 7 } }, { specversion: "1.0", id: "o3", source: "/shop", type: "Order.Placed", data: { total: 9 } }] }),
+      R("Namespace: receive", "POST", NS + "/topics/orders/eventsubscriptions/workers:receive?api-version=2023-11-01&maxEvents=1&maxWaitTime=5", { x: { lockToken: "json:value[0].brokerProperties.lockToken" } }),
+      R("Namespace: acknowledge", "POST", NS + "/topics/orders/eventsubscriptions/workers:acknowledge?api-version=2023-11-01", { h: J, body: { lockTokens: ["{{lockToken}}"] } }),
+      R("Namespace: release", "POST", NS + "/topics/orders/eventsubscriptions/workers:release?api-version=2023-11-01", { h: J, body: { lockTokens: ["{{lockToken}}"] } }),
+      R("Namespace: reject", "POST", NS + "/topics/orders/eventsubscriptions/workers:reject?api-version=2023-11-01", { h: J, body: { lockTokens: ["{{lockToken}}"] } }),
+      R("Error: event without subject", "POST", EG + "/api/events?api-version=2018-01-01", { h: J, body: [{ id: "5" }] }),
+    ] },
+  ];
+}
+
+function defaultEnv() {
+  return [
+    ["endpoint", location.origin], ["sub", "00000000-0000-0000-0000-000000000000"], ["tenant", "00000000-0000-0000-0000-000000000001"],
+    ["clientId", ""], ["clientSecret", ""], ["rg", "demo-rg"], ["location", "eastus"], ["storage", "demostore"], ["vault", "demo-vault"],
+    ["config", "demo-config"], ["cosmos", "demo-cosmos"], ["sbns", "demo-sbns"], ["topic", "demo-topic"], ["egns", "demo-egns"],
+  ];
+}
+
+// ---------------------------------------------------------------------------
+// State, kept in localStorage.
+const LS = { col: "azemu.console.collection.v1", env: "azemu.console.env.v1", hist: "azemu.console.history.v1", open: "azemu.console.open.v1" };
+const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch { return d; } };
+const store = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+let collection = load(LS.col, null) || seedCollection();
+let env = load(LS.env, null) || defaultEnv();
+let history = load(LS.hist, []);
+let current = null;          // the working copy shown in the editor
+let currentId = null;        // the collection item it came from
+let dirty = false;
+let lastResponse = null;
+let sideTab = "col", reqTab = "params", resTab = "pretty";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const clone = (o) => JSON.parse(JSON.stringify(o));
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove("on"), 1800); }
+function saveCollection() { store(LS.col, collection); }
+function findItem(id) { for (const f of collection) for (const it of f.items) if (it.id === id) return { folder: f, item: it }; return null; }
+function newId() { return "u" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+
+// ---------------------------------------------------------------------------
+// Variables.
+function envMap() { const m = {}; for (const [k, v] of env) if (k) m[k] = v; return m; }
+function setVar(name, value) {
+  const row = env.find((r) => r[0] === name);
+  if (row) row[1] = value; else env.push([name, value]);
+  store(LS.env, env);
+}
+function rfc1123() { return new Date().toUTCString(); }
+function guid() { return crypto.randomUUID ? crypto.randomUUID() : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16)); }
+function b64(s) { return btoa(String.fromCharCode(...new TextEncoder().encode(s))); }
+function subst(text, missing) {
+  const m = envMap();
+  return String(text).replace(/\{\{\s*([\w.-]+)\s*(?:\|\s*(\w+)\s*)?\}\}/g, (all, name, filter) => {
+    let v;
+    if (name === "now") v = new Date().toISOString().replace(/\.\d+Z$/, "Z");
+    else if (name === "rfc1123") v = rfc1123();
+    else if (name === "guid") v = guid();
+    else if (name === "timestamp") v = String(Math.floor(Date.now() / 1000));
+    else if (name in m && m[name] !== "") v = m[name];
+    else { missing.add(name); return all; }
+    if (filter === "url") v = encodeURIComponent(v);
+    else if (filter === "b64") v = b64(v);
+    return v;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Sidebar.
+function methodTag(m) { return '<span class="m ' + esc(m) + '">' + esc(m === "DELETE" ? "DEL" : m) + "</span>"; }
+function renderSide() {
+  const q = $("filter").value.trim().toLowerCase();
+  const list = $("sideList");
+  if (sideTab === "hist") {
+    if (!history.length) { list.innerHTML = '<div class="hint" style="padding:10px">Requests you send appear here.</div>'; return; }
+    list.innerHTML = '<div class="hist">' + history.filter((h) => !q || (h.req.name + " " + h.req.url).toLowerCase().includes(q)).map((h, i) =>
+      '<div class="item" data-h="' + i + '">' + methodTag(h.req.method) + '<span class="name" title="' + esc(h.url) + '">' + esc(h.req.name) + '<br><span class="when">' + esc(new Date(h.at).toLocaleTimeString()) + " · " + esc(h.url.replace(/^https?:\/\//, "").slice(0, 46)) + '</span></span><span class="st s' + String(h.status)[0] + '">' + esc(h.status || "ERR") + "</span></div>").join("") +
+      '</div><div style="padding:8px 10px"><button id="clearHist">Clear history</button></div>';
+    $("clearHist").onclick = () => { history = []; store(LS.hist, history); renderSide(); };
+    return;
+  }
+  const open = load(LS.open, {});
+  list.innerHTML = collection.map((f, fi) => {
+    const items = f.items.filter((it) => !q || (it.name + " " + (it.url || "") + " " + f.name).toLowerCase().includes(q));
+    if (q && !items.length) return "";
+    const isOpen = q ? true : (f.name in open ? open[f.name] : !!f.open);
+    return '<div class="folder' + (isOpen ? "" : " closed") + '" data-f="' + fi + '"><div class="fhead"><span class="chev">▾</span>' + esc(f.name) + '<span class="count">' + f.items.length + "</span></div><div class=\"items\">" +
+      items.map((it) => '<div class="item' + (it.id === currentId ? " on" : "") + '" data-id="' + esc(it.id) + '">' + (it.run ? '<span class="m RUN">RUN</span>' : methodTag(it.method)) +
+        '<span class="name" title="' + esc(it.name) + '">' + esc(it.name) + '</span><button class="del" title="Delete" data-del="' + esc(it.id) + '">×</button></div>').join("") + "</div></div>";
+  }).join("");
+}
+$("sideList").addEventListener("click", (e) => {
+  const del = e.target.closest("[data-del]");
+  if (del) {
+    e.stopPropagation();
+    const found = findItem(del.dataset.del);
+    if (found && confirm('Delete "' + found.item.name + '" from the collection?')) {
+      found.folder.items = found.folder.items.filter((i) => i !== found.item); saveCollection(); renderSide();
+    }
+    return;
+  }
+  const fh = e.target.closest(".fhead");
+  if (fh) {
+    const f = collection[+fh.parentElement.dataset.f]; const open = load(LS.open, {});
+    open[f.name] = fh.parentElement.classList.contains("closed"); store(LS.open, open); renderSide(); return;
+  }
+  const it = e.target.closest(".item");
+  if (!it) return;
+  if (it.dataset.h != null) { const h = history[+it.dataset.h]; openRequest(clone(h.req), null); return; }
+  const found = findItem(it.dataset.id);
+  if (found) openRequest(clone(found.item), found.item.id, found.folder.name);
+});
+document.querySelectorAll("aside .tabs button").forEach((b) => b.onclick = () => {
+  sideTab = b.dataset.side; document.querySelectorAll("aside .tabs button").forEach((x) => x.classList.toggle("on", x === b)); renderSide();
+});
+$("filter").oninput = renderSide;
+
+// ---------------------------------------------------------------------------
+// Editor.
+function openRequest(req, id, folderName) {
+  if (dirty && current && !confirm("Discard unsaved changes to \"" + current.name + "\"?")) return;
+  current = req; currentId = id; dirty = false;
+  $("crumb").textContent = folderName ? folderName + " /" : (id ? "" : "Unsaved /");
+  $("reqName").value = req.name;
+  $("desc").textContent = req.desc || "";
+  const run = !!req.run;
+  $("method").disabled = run; $("url").disabled = run; $("btnCurl").disabled = run;
+  $("method").value = run ? "POST" : req.method; $("url").value = run ? "(runs " + req.run.length + " requests in order)" : req.url;
+  $("btnSend").textContent = run ? "Run" : "Send";
+  if (run) reqTab = "params";
+  renderReqTabs(); renderDirty(); renderSide();
+}
+function markDirty() { dirty = true; renderDirty(); }
+function renderDirty() { $("dirty").classList.toggle("on", dirty); }
+$("reqName").oninput = () => { if (current) { current.name = $("reqName").value; markDirty(); } };
+$("method").onchange = () => { current.method = $("method").value; markDirty(); renderMethodColor(); };
+function renderMethodColor() { const c = { GET: "--get", POST: "--post", PUT: "--put", PATCH: "--patch", MERGE: "--patch", DELETE: "--delete", HEAD: "--head" }[$("method").value] || "--other"; $("method").style.color = "var(" + c + ")"; }
+$("url").oninput = () => { current.url = $("url").value; markDirty(); if (reqTab === "params") renderReqBody(); updateCounts(); };
+
+function splitUrl(u) { const i = u.indexOf("?"); return i < 0 ? [u, ""] : [u.slice(0, i), u.slice(i + 1)]; }
+function parseParams(u) {
+  const qs = splitUrl(u)[1]; if (!qs) return [];
+  return qs.split("&").filter((p) => p !== "").map((p) => { const i = p.indexOf("="); const r = i < 0 ? [p, "", true] : [p.slice(0, i), p.slice(i + 1), true]; r.hadEq = i >= 0; return r; });
+}
+function buildUrl(base, params) {
+  const qs = params.filter((p) => p[2] !== false && p[0] !== "").map((p) => p[1] === "" && p.hadEq === false ? p[0] : p[0] + "=" + p[1]).join("&");
+  return qs ? base + "?" + qs : base;
+}
+
+function kvTable(rows, onChange, names = ["Key", "Value"], opts = {}) {
+  const wrap = document.createElement("div");
+  const draw = () => {
+    wrap.innerHTML = '<table class="kv"><tr><th></th><th>' + names[0] + "</th><th>" + names[1] + "</th><th></th></tr>" +
+      rows.map((r, i) => '<tr class="' + (r[2] === false ? "off" : "") + '"><td class="c"><input type="checkbox" data-i="' + i + '" ' + (r[2] === false ? "" : "checked") + '></td><td><input type="text" data-i="' + i + '" data-c="0" value="' + esc(r[0]) + '" spellcheck="false"></td><td><input type="text" data-i="' + i + '" data-c="1" value="' + esc(r[1]) + '" spellcheck="false"></td><td class="x"><button data-x="' + i + '" title="Remove">×</button></td></tr>').join("") +
+      '<tr><td class="c"></td><td><input type="text" data-new="0" placeholder="' + (opts.ph0 || "Add " + names[0].toLowerCase()) + '" spellcheck="false"></td><td><input type="text" data-new="1" placeholder="' + (opts.ph1 || names[1]) + '" spellcheck="false"></td><td></td></tr></table>';
+  };
+  draw();
+  wrap.addEventListener("input", (e) => {
+    const t = e.target;
+    if (t.dataset.new != null) {
+      const r = ["", "", true]; r[+t.dataset.new] = t.value; rows.push(r); onChange(); draw();
+      const inp = wrap.querySelector('input[data-i="' + (rows.length - 1) + '"][data-c="' + t.dataset.new + '"]'); inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length);
+      return;
+    }
+    if (t.type === "checkbox") { rows[+t.dataset.i][2] = t.checked; t.closest("tr").classList.toggle("off", !t.checked); onChange(); return; }
+    rows[+t.dataset.i][+t.dataset.c] = t.value; onChange();
+  });
+  wrap.addEventListener("click", (e) => { const x = e.target.closest("[data-x]"); if (x) { rows.splice(+x.dataset.x, 1); onChange(); draw(); } });
+  return wrap;
+}
+
+function renderReqTabs() {
+  document.querySelectorAll("#reqTabs button").forEach((b) => b.classList.toggle("on", b.dataset.t === reqTab));
+  renderReqBody(); updateCounts(); renderMethodColor();
+}
+document.querySelectorAll("#reqTabs button").forEach((b) => b.onclick = () => { reqTab = b.dataset.t; renderReqTabs(); });
+function updateCounts() {
+  if (!current || current.run) { ["cParams", "cHeaders", "cVars"].forEach((k) => $(k).textContent = ""); return; }
+  const n = (a) => a.filter((r) => r[2] !== false && r[0]).length || "";
+  $("cParams").textContent = n(parseParams(current.url));
+  $("cHeaders").textContent = n(current.headers);
+  $("cVars").textContent = n(current.extract || []);
+}
+function renderReqBody() {
+  const box = $("reqBody"); box.innerHTML = "";
+  if (!current) { box.innerHTML = '<div class="empty">No request selected.</div>'; return; }
+  if (current.run) {
+    box.innerHTML = '<div class="hint">This entry runs these requests in order and stops at the first failure:</div><ol>' +
+      current.run.map((id) => { const f = findItem(id); return "<li>" + (f ? methodTag(f.item.method) + " " + esc(f.item.name) : "<i>missing: " + esc(id) + "</i>") + "</li>"; }).join("") + "</ol>";
+    return;
+  }
+  if (reqTab === "params") {
+    const params = parseParams(current.url);
+    const base = splitUrl(current.url)[0];
+    box.appendChild(kvTable(params, () => { current.url = buildUrl(base, params); $("url").value = current.url; markDirty(); updateCounts(); }, ["Query parameter", "Value"]));
+    box.insertAdjacentHTML("beforeend", '<div class="hint">Values are sent as written: encode reserved characters yourself, or use <span class="chip">{{name|url}}</span>.</div>');
+  } else if (reqTab === "headers") {
+    box.appendChild(kvTable(current.headers, () => { markDirty(); updateCounts(); }, ["Header", "Value"]));
+    box.insertAdjacentHTML("beforeend", '<div class="hint">With Auth set to Auto, the console adds the credential the service expects, and <span class="chip">x-ms-version</span> / <span class="chip">x-ms-date</span> for Storage and Cosmos DB, unless you set them here.</div>');
+  } else if (reqTab === "body") {
+    const types = [["none", "None"], ["json", "JSON"], ["xml", "XML"], ["text", "Text"], ["form", "Form (urlencoded)"], ["raw", "Raw (my Content-Type)"]];
+    box.innerHTML = '<div class="bodybar">' + types.map(([v, l]) => '<label><input type="radio" name="bt" value="' + v + '"' + (current.bodyType === v ? " checked" : "") + ">" + l + "</label>").join("") +
+      '<span class="r"><button id="beautify">Beautify</button></span></div><textarea class="code" id="bodyText" spellcheck="false"' + (current.bodyType === "none" ? " disabled placeholder=\"This request has no body.\"" : "") + ">" + esc(current.body || "") + "</textarea>";
+    box.querySelectorAll('input[name=bt]').forEach((r) => r.onchange = () => { current.bodyType = r.value; markDirty(); renderReqBody(); });
+    $("bodyText").oninput = (e) => { current.body = e.target.value; markDirty(); };
+    $("bodyText").onkeydown = (e) => { if (e.key === "Tab") { e.preventDefault(); const t = e.target, s = t.selectionStart; t.setRangeText("  ", s, t.selectionEnd, "end"); current.body = t.value; markDirty(); } };
+    $("beautify").onclick = () => {
+      const t = current.body || "";
+      try { current.body = current.bodyType === "xml" || /^\s*</.test(t) ? prettyXmlText(t) : JSON.stringify(JSON.parse(t), null, 2); markDirty(); renderReqBody(); }
+      catch (err) { toast("Not valid JSON or XML: " + err.message); }
+    };
+  } else if (reqTab === "auth") {
+    box.innerHTML = '<div class="authrow"><label>Type <select id="authMode"><option value="auto">Auto: the service\'s own credential</option><option value="none">None: send no credential</option><option value="custom">Custom header</option></select></label></div><div id="authMore"></div>';
+    $("authMode").value = current.auth;
+    const more = () => {
+      const m = $("authMore");
+      if (current.auth === "custom") {
+        m.innerHTML = '<div class="authrow"><input id="caName" placeholder="Header name" style="width:220px" value="' + esc(current.customAuth[0]) + '"><input id="caValue" placeholder="Value, e.g. SharedAccessSignature sr=… or {{egKey}}" style="flex:1" value="' + esc(current.customAuth[1]) + '"></div><div class="hint">Examples: <span class="chip">aeg-sas-key: {{egKey}}</span> for an Event Grid topic key, <span class="chip">Authorization: SharedAccessSignature …</span> for Service Bus.</div>';
+        $("caName").oninput = (e) => { current.customAuth[0] = e.target.value; markDirty(); };
+        $("caValue").oninput = (e) => { current.customAuth[1] = e.target.value; markDirty(); };
+      } else if (current.auth === "auto") {
+        m.innerHTML = '<div class="hint">The emulator issues a token to its managed identity for the service the URL addresses: ARM, Storage, Key Vault, App Configuration, Service Bus and Event Grid get <span class="chip">Authorization: Bearer …</span>; Cosmos DB gets <span class="chip">type=aad&amp;ver=1.0&amp;sig=…</span>. An Authorization header you set yourself wins.</div>';
+      } else {
+        m.innerHTML = '<div class="hint">Sent exactly as written. Use this to see how a service answers an anonymous request, or to send a SAS in the URL.</div>';
+      }
+    };
+    $("authMode").onchange = (e) => { current.auth = e.target.value; markDirty(); more(); };
+    more();
+  } else if (reqTab === "vars") {
+    if (!current.extract) current.extract = [];
+    box.appendChild(kvTable(current.extract, () => { markDirty(); updateCounts(); }, ["Variable", "From the response"], { ph1: "json:a.b[0].c · header:location · xml:PopReceipt" }));
+    box.insertAdjacentHTML("beforeend", '<div class="hint">After a 2xx response, each row sets an environment variable: <span class="chip">json:path</span> reads the JSON body, <span class="chip">xml:Element</span> the first element of that name, <span class="chip">header:name</span> a response header. Later requests use it as <span class="chip">{{variable}}</span>.</div>');
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Sending.
+const CT = { json: "application/json", xml: "application/xml", text: "text/plain", form: "application/x-www-form-urlencoded" };
+function prepare(req) {
+  const missing = new Set();
+  const url = subst(req.url, missing);
+  const headers = req.headers.filter((h) => h[2] !== false && h[0].trim()).map((h) => [subst(h[0], missing).trim(), subst(h[1], missing)]);
+  let body = null;
+  if (req.bodyType !== "none" && req.body != null && req.body !== "") {
+    body = subst(req.body, missing);
+    if (CT[req.bodyType] && !headers.some((h) => h[0].toLowerCase() === "content-type")) headers.push(["Content-Type", CT[req.bodyType]]);
+  }
+  let auth = req.auth;
+  if (auth === "custom") { if (req.customAuth[0].trim()) headers.push([req.customAuth[0].trim(), subst(req.customAuth[1], missing)]); auth = "none"; }
+  return { spec: { method: req.method, url, headers, body, auth }, missing };
+}
+async function relay(spec) {
+  const r = await fetch("/__admin/console/send", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(spec) });
+  const out = await r.json();
+  if (!r.ok) throw new Error(out.error ? out.error.message : "HTTP " + r.status);
+  return out;
+}
+function jsonPath(obj, path) {
+  const parts = path.replace(/\[(\d+)\]/g, ".$1").split(".").filter(Boolean);
+  let v = obj; for (const p of parts) { if (v == null) return undefined; v = v[p]; } return v;
+}
+function extractVars(req, out) {
+  const set = [];
+  if (!(out.status >= 200 && out.status < 300)) return set;
+  for (const [name, src, on] of req.extract || []) {
+    if (on === false || !name || !src) continue;
+    const i = src.indexOf(":"); const kind = src.slice(0, i), path = src.slice(i + 1).trim();
+    let v;
+    try {
+      if (kind === "json") v = jsonPath(JSON.parse(out.body), path);
+      else if (kind === "header") { const h = out.headers.find((x) => x[0].toLowerCase() === path.toLowerCase()); v = h && h[1]; }
+      else if (kind === "xml") { const m = new RegExp("<" + path + "(?:\\s[^>]*)?>([^<]*)</" + path + ">").exec(out.body); v = m && m[1].replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'"); }
+    } catch { v = undefined; }
+    if (v != null) { setVar(name, typeof v === "string" ? v : JSON.stringify(v)); set.push(name); }
+  }
+  return set;
+}
+async function sendOne(req) {
+  const { spec, missing } = prepare(req);
+  if (missing.size) throw new Error("Set these variables first (Environment, or a request's Extract tab): " + [...missing].map((m) => "{{" + m + "}}").join(", "));
+  const out = await relay(spec);
+  out.extracted = extractVars(req, out);
+  history.unshift({ at: Date.now(), req: clone(req), url: spec.url, status: out.status });
+  history = history.slice(0, 60); store(LS.hist, history);
+  return out;
+}
+async function send() {
+  if (!current) return;
+  const btn = $("btnSend"); btn.disabled = true; const label = btn.textContent; btn.textContent = current.run ? "Running…" : "Sending…";
+  try {
+    if (current.run) await runAll(current); else { lastResponse = await sendOne(current); resTab = resTab === "steps" ? "pretty" : resTab; renderResponse(); }
+  } catch (err) {
+    lastResponse = null; $("resMeta").innerHTML = ""; $("cRes").textContent = "";
+    $("resBody").innerHTML = '<div class="error">' + esc(err.message) + "</div>";
+  } finally { btn.disabled = false; btn.textContent = label; if (sideTab === "hist") renderSide(); }
+}
+async function runAll(entry) {
+  const rows = []; const box = $("resBody"); $("resMeta").innerHTML = ""; $("cRes").textContent = "";
+  const draw = () => box.innerHTML = '<table class="steps"><tr><th>#</th><th>Request</th><th>Status</th><th>Time</th><th></th></tr>' + rows.map((r, i) =>
+    "<tr><td>" + (i + 1) + "</td><td>" + methodTag(r.method) + " " + esc(r.name) + '</td><td><span class="st s' + String(r.status)[0] + '">' + esc(r.status) + "</span></td><td>" + esc(r.time) + '</td><td class="note">' + esc(r.note) + "</td></tr>").join("") + "</table>";
+  for (const id of entry.run) {
+    const f = findItem(id); if (!f) { rows.push({ method: "?", name: id, status: "missing", time: "", note: "not in the collection" }); draw(); break; }
+    const row = { method: f.item.method, name: f.item.name, status: "…", time: "", note: "" }; rows.push(row); draw();
+    try {
+      const out = await sendOne(f.item); row.status = out.status; row.time = out.timeMs + " ms";
+      if (out.status >= 400) { try { const e = JSON.parse(out.body).error; row.note = e ? e.code + ": " + e.message : ""; } catch { row.note = out.body.slice(0, 120); } draw(); break; }
+    } catch (err) { row.status = "ERR"; row.note = err.message; draw(); break; }
+    draw();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Response.
+function prettyJsonHtml(text) {
+  const s = JSON.stringify(JSON.parse(text), null, 2);
+  return esc(s).replace(/(&quot;(?:\\.|[^\\&]|&(?!quot;))*?&quot;)(\s*:)?|\b(true|false)\b|\bnull\b|-?\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b/g, (m, str, colon, bool) => {
+    if (str) return colon ? '<span class="j-k">' + str + "</span>" + colon : '<span class="j-s">' + str + "</span>";
+    if (bool) return '<span class="j-b">' + m + "</span>";
+    if (m === "null") return '<span class="j-null">null</span>';
+    return '<span class="j-n">' + m + "</span>";
+  });
+}
+function prettyXmlText(text) {
+  const doc = new DOMParser().parseFromString(text.trim(), "application/xml");
+  if (doc.getElementsByTagName("parsererror").length) throw new Error("not XML");
+  const decl = /^\s*<\?xml[^>]*\?>/.exec(text); const out = decl ? [decl[0].trim()] : [];
+  const walk = (n, d) => {
+    const pad = "  ".repeat(d);
+    if (n.nodeType === 3) { const t = n.nodeValue.trim(); if (t) out.push(pad + t.replace(/&/g, "&amp;").replace(/</g, "&lt;")); return; }
+    if (n.nodeType !== 1) return;
+    const attrs = [...n.attributes].map((a) => " " + a.name + '="' + a.value.replace(/&/g, "&amp;").replace(/"/g, "&quot;") + '"').join("");
+    const kids = [...n.childNodes].filter((c) => c.nodeType === 1 || (c.nodeType === 3 && c.nodeValue.trim()));
+    if (!kids.length) out.push(pad + "<" + n.tagName + attrs + " />");
+    else if (kids.length === 1 && kids[0].nodeType === 3) out.push(pad + "<" + n.tagName + attrs + ">" + kids[0].nodeValue.trim().replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</" + n.tagName + ">");
+    else { out.push(pad + "<" + n.tagName + attrs + ">"); kids.forEach((c) => walk(c, d + 1)); out.push(pad + "</" + n.tagName + ">"); }
+  };
+  walk(doc.documentElement, 0); return out.join("\n");
+}
+function prettyXmlHtml(text) {
+  return esc(prettyXmlText(text)).replace(/(&lt;\/?)([\w:.-]+)([^&]*?)(\/?&gt;)/g, (m, open, tag, attrs, close) =>
+    open + '<span class="x-t">' + tag + "</span>" + attrs.replace(/([\w:.-]+)=(&quot;.*?&quot;)/g, '<span class="x-a">$1</span>=<span class="x-v">$2</span>') + close);
+}
+function fmtSize(n) { return n < 1024 ? n + " B" : (n / 1024).toFixed(1) + " KB"; }
+function renderResponse() {
+  document.querySelectorAll("#resTabs button").forEach((b) => b.classList.toggle("on", b.dataset.t === resTab));
+  const out = lastResponse; const box = $("resBody");
+  if (!out) return;
+  $("cRes").textContent = out.headers.length;
+  $("resMeta").innerHTML = '<span class="st s' + String(out.status)[0] + '" id="resStatus">' + out.status + " " + esc(out.statusText || "") + "</span><span>" + out.timeMs + " ms</span><span>" + fmtSize(out.size) + "</span>" +
+    (out.service && out.service !== "Admin" ? '<span title="The service the emulator routed this to">' + esc(out.service) + "</span>" : "");
+  const notes = [];
+  if (out.addedHeaders && out.addedHeaders.length) notes.push("Auto auth added " + out.addedHeaders.map((h) => '<span class="chip">' + esc(h) + "</span>").join(""));
+  if (out.extracted && out.extracted.length) notes.push("Saved " + out.extracted.map((h) => '<span class="chip">{{' + esc(h) + "}}</span>").join(""));
+  const noteHtml = notes.length ? '<div class="note" style="margin-bottom:8px">' + notes.join(" · ") + "</div>" : "";
+  if (resTab === "rheaders") {
+    box.innerHTML = noteHtml + '<table class="hdrs">' + out.headers.map(([k, v]) => "<tr><td>" + esc(k) + "</td><td>" + esc(v) + "</td></tr>").join("") + "</table>";
+    return;
+  }
+  if (out.bodyEncoding === "base64") {
+    box.innerHTML = noteHtml + '<div class="note">Binary body, ' + fmtSize(out.size) + ", shown as base64.</div><pre class=\"out\">" + esc(out.body) + "</pre>"; return;
+  }
+  if (!out.body) { box.innerHTML = noteHtml + '<div class="note">No body.</div>'; return; }
+  let html = null;
+  if (resTab === "pretty") {
+    const ct = (out.headers.find((h) => h[0].toLowerCase() === "content-type") || ["", ""])[1].toLowerCase();
+    try { if (ct.includes("json") || /^\s*[\[{]/.test(out.body)) html = prettyJsonHtml(out.body); } catch { html = null; }
+    if (html == null) try { if (ct.includes("xml") || /^\s*</.test(out.body)) html = prettyXmlHtml(out.body); } catch { html = null; }
+  }
+  box.innerHTML = noteHtml + '<pre class="out" id="resText">' + (html != null ? html : esc(out.body)) + "</pre>";
+}
+document.querySelectorAll("#resTabs button").forEach((b) => b.onclick = () => { resTab = b.dataset.t; renderResponse(); });
+
+// ---------------------------------------------------------------------------
+// Copy as curl, in the style of the curl testing guide.
+function resourceFor(host) {
+  host = host.toLowerCase();
+  if (host === "management.azure.com") return "https://management.azure.com";
+  if (/\.(blob|queue|table)\.core\.windows\.net$/.test(host)) return "https://storage.azure.com";
+  if (host.endsWith(".vault.azure.net")) return "https://vault.azure.net";
+  if (host.endsWith(".azconfig.io")) return "https://azconfig.io";
+  if (host.endsWith(".documents.azure.com")) return "cosmos";
+  if (host.endsWith(".servicebus.windows.net")) return "https://servicebus.azure.net";
+  if (host.endsWith(".eventgrid.azure.net")) return "https://eventgrid.azure.net";
+  return null;
+}
+function sq(s) { return "'" + String(s).replace(/'/g, "'\\''") + "'"; }
+function toCurl(req) {
+  const { spec, missing } = prepare(req);
+  let host = ""; try { host = new URL(spec.url).hostname; } catch {}
+  const lines = ["# Uses the c and tok helpers from the curl guide's Setup section."];
+  const args = ["c"];
+  if (spec.method === "HEAD") args.push("-I"); else if (spec.method !== "GET") args.push("-X " + spec.method);
+  args.push(sq(spec.url));
+  const has = (n) => spec.headers.some((h) => h[0].toLowerCase() === n);
+  if (spec.auth === "auto" && !has("authorization")) {
+    const res = resourceFor(host);
+    if (res === "cosmos") {
+      lines.push('# CAUTH: the type=aad header value from the guide\'s Cosmos DB section.');
+      args.push('-H "Authorization: $CAUTH"');
+      if (!has("x-ms-version")) args.push(sq("x-ms-version: 2018-12-31").replace(/^/, "-H "));
+      if (!has("x-ms-date")) args.push('-H "x-ms-date: $(date -u \'+%a, %d %b %Y %H:%M:%S GMT\')"');
+    } else if (res) {
+      args.push('-H "Authorization: Bearer $(tok ' + res + ')"');
+      if (res === "https://storage.azure.com" && !has("x-ms-version")) args.push("-H " + sq("x-ms-version: 2023-11-03"));
+    }
+  }
+  for (const [k, v] of spec.headers) args.push("-H " + sq(k + ": " + v));
+  if (spec.body != null) args.push("--data-binary " + sq(spec.body));
+  if (missing.size) lines.push("# Unset variables: " + [...missing].join(", "));
+  return lines.join("\n") + "\n" + args.join(" \\\n  ");
+}
+$("btnCurl").onclick = async () => {
+  if (!current || current.run) return;
+  const text = toCurl(current);
+  try { await navigator.clipboard.writeText(text); toast("Copied as curl"); }
+  catch { prompt("Copy the command:", text); }
+};
+
+// ---------------------------------------------------------------------------
+// Save, import, export, environment.
+function save() {
+  if (!current || current.run && !currentId) return;
+  if (!currentId) return saveAs();
+  const found = findItem(currentId); if (!found) return saveAs();
+  const i = found.folder.items.indexOf(found.item); found.folder.items[i] = clone(current); found.folder.items[i].id = currentId;
+  saveCollection(); dirty = false; renderDirty(); renderSide(); toast("Saved");
+}
+function saveAs() {
+  if (!current) return;
+  const name = prompt("Name for the new request:", current.name + (currentId ? " (copy)" : "")); if (!name) return;
+  const folderNames = collection.map((f) => f.name);
+  let folder = prompt("Folder (" + folderNames.join(", ") + ", or a new name):", (findItem(currentId) || {}).folder?.name || "My requests"); if (!folder) return;
+  let f = collection.find((x) => x.name.toLowerCase() === folder.toLowerCase());
+  if (!f) { f = { name: folder, items: [], open: true }; collection.push(f); }
+  const copy = clone(current); copy.name = name; copy.id = newId(); f.items.push(copy);
+  saveCollection(); dirty = false; openRequest(clone(copy), copy.id, f.name); toast("Saved to " + f.name);
+}
+$("btnSave").onclick = save; $("btnSaveAs").onclick = saveAs;
+$("btnSend").onclick = send;
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); send(); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); save(); }
+  if (e.key === "Escape") $("envModal").classList.remove("on");
+});
+$("btnExport").onclick = () => {
+  const blob = new Blob([JSON.stringify({ format: "azure-emulator-console", version: 1, collection, environment: env }, null, 2)], { type: "application/json" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "azure-emulator-collection.json"; a.click(); URL.revokeObjectURL(a.href);
+};
+$("btnImport").onclick = () => $("fileImport").click();
+$("fileImport").onchange = async (e) => {
+  const file = e.target.files[0]; if (!file) return;
+  try {
+    const data = JSON.parse(await file.text());
+    const col = Array.isArray(data) ? data : data.collection;
+    if (!Array.isArray(col) || !col.every((f) => f && typeof f.name === "string" && Array.isArray(f.items))) throw new Error("expected { collection: [ { name, items: [...] } ] }");
+    if (!confirm("Replace the collection with " + col.length + " folders from " + file.name + "?")) return;
+    collection = col; saveCollection();
+    if (Array.isArray(data.environment) && confirm("Also replace the environment variables?")) { env = data.environment; store(LS.env, env); }
+    currentId = null; dirty = false; renderSide(); toast("Imported " + file.name);
+  } catch (err) { alert("Could not import: " + err.message); }
+  e.target.value = "";
+};
+$("btnResetCol").onclick = () => {
+  if (!confirm("Restore the built-in sample requests? Your changes to the collection are lost (history and environment stay).")) return;
+  collection = seedCollection(); saveCollection(); dirty = false; currentId = null; renderSide(); toast("Samples restored");
+};
+function renderEnv() {
+  const box = $("envTable"); box.innerHTML = "";
+  box.appendChild(kvTable(env, () => store(LS.env, env), ["Variable", "Value"]));
+}
+$("btnEnv").onclick = () => { renderEnv(); $("envModal").classList.add("on"); };
+$("envClose").onclick = () => $("envModal").classList.remove("on");
+$("envModal").onclick = (e) => { if (e.target === $("envModal")) $("envModal").classList.remove("on"); };
+$("envDefaults").onclick = () => { if (confirm("Reset all variables to their defaults?")) { env = defaultEnv(); store(LS.env, env); refreshInfo().then(renderEnv); } };
+$("envReload").onclick = () => refreshInfo().then(() => { renderEnv(); toast("Filled from /__admin/info"); });
+
+async function refreshInfo() {
+  const h = $("health");
+  try {
+    const info = await (await fetch("/__admin/info")).json();
+    setVar("sub", info.subscriptionId); setVar("tenant", info.tenantId); setVar("clientId", info.clientId);
+    setVar("endpoint", location.origin);
+    h.innerHTML = '<span class="dot ok"></span><span>' + esc(location.host) + " · " + info.services.length + " services · auth " + (info.authentication ? "on" : "off") + "</span>";
+  } catch (err) {
+    h.innerHTML = '<span class="dot bad"></span><span>emulator not reachable</span>';
+  }
+}
+
+// ---------------------------------------------------------------------------
+refreshInfo();
+renderSide();
+const first = findItem(collection[0] && collection[0].items[0] && collection[0].items[0].id);
+if (first) openRequest(clone(first.item), first.item.id, first.folder.name);
+</script>
+</body>
+</html>

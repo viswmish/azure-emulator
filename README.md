@@ -58,6 +58,26 @@ run.
 `GET /__admin/info` returns the endpoints, credentials and ready-made connection
 strings for every service.
 
+## Request console
+
+Open <http://127.0.0.1:9298/__admin/console> in a browser for a Postman-style
+console. It comes with a collection of over 150 sample requests for every
+service, from creating the demo resources through ARM to publishing Event Grid
+events. It also has:
+
+- **Auth set to Auto:** the console adds the credential each service expects (an
+  Entra token with the right audience, Cosmos DB's `type=aad` header), plus
+  `x-ms-version` and `x-ms-date`. Choose None or a custom header to test auth itself.
+- **Environment variables:** use `{{storage}}`, `{{vault}}`, `{{sub}}` and the
+  rest in URLs, headers and bodies. A request's Extract tab saves values from its
+  response, such as a pop receipt, a lock URL or a signature, for the next request.
+- **Save, history, import and export:** all kept in your browser. Copy as curl
+  writes a command in the style of the curl testing guide.
+
+Requests run inside the emulator, through `POST /__admin/console/send`. URLs use
+the real Azure host names (`https://demostore.blob.core.windows.net/...`), and
+nothing is sent over the network: any other host is refused.
+
 ## Ways to connect
 
 ### 1. Proxy mode (no code changes)
@@ -151,6 +171,8 @@ enabled = false
 | `GET /__admin/ca.pem` | the certificate authority to trust |
 | `GET /__admin/stats` | local per-service usage counts |
 | `POST /__admin/reset` | drop every emulated resource |
+| `GET /__admin/console` | the request console (open it in a browser) |
+| `POST /__admin/console/send` | the console's relay: runs one request in process |
 
 ## Authentication
 

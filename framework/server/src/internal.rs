@@ -38,6 +38,11 @@ pub fn set_router(router: &Arc<MultiServiceRouter>) {
 /// The principal internal calls are made as (the emulator's managed identity).
 pub const INTERNAL_PRINCIPAL_ID: &str = "00000000-0000-0000-0000-0000000000a1";
 
+/// A token for `audience` issued to the emulator's managed identity.
+pub fn token_for(engine: &InMemoryEngine, audience: &str) -> String {
+    internal_token(engine, audience)
+}
+
 fn internal_token(engine: &InMemoryEngine, audience: &str) -> String {
     let auth = crate::router::authenticator(engine);
     let now = chrono::Utc::now().timestamp();

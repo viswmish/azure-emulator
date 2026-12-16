@@ -895,6 +895,7 @@ What happened:
 | `GET /__admin/ca.pem` | The CA certificate, to install in other tools |
 | `GET /__admin/stats` | Local usage counts per service |
 | `POST /__admin/reset` | Deletes everything, without a restart |
+| `GET /__admin/console` | The request console, a Postman-style page for sending requests |
 
 For example, to start the tutorial over:
 
@@ -903,6 +904,29 @@ curl -s --cacert "$REQUESTS_CA_BUNDLE" -X POST https://127.0.0.1:9298/__admin/re
 ```
 
 All state is held in memory, so a restart also clears everything.
+
+### Request console
+
+To send requests without writing code, open
+<http://127.0.0.1:9298/__admin/console> in a browser:
+
+1. On the left, open **ARM** and select **Create all demo resources**, then press
+   **Run**. The console creates a resource group, a storage account, a key vault, an
+   App Configuration store, a Cosmos DB account, a Service Bus namespace and two
+   Event Grid resources, and shows the status of each step.
+2. Open any other folder, such as **Key Vault**. Select **Set secret** and press
+   **Send** (or Ctrl+Enter). The response appears below, with its status, time and
+   headers.
+3. Edit the method, URL, headers or body, then **Save**, or **Save as** a new request.
+
+With **Auth** set to Auto, the console adds the credential each service expects, so
+the requests need no token. **Environment** holds the names the samples use
+(`{{storage}}`, `{{vault}}` and so on). Some requests save values for the next one
+on their **Extract** tab, for example the pop receipt from a queue message.
+**Copy as curl** turns any request into a command for your terminal.
+
+The console sends every request through the emulator itself, so URLs with real
+Azure host names work without a proxy. A URL for any other host is refused.
 
 ### Command-line options
 
