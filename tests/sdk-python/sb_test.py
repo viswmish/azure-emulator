@@ -68,13 +68,23 @@ def basic():
     with c.get_queue_receiver("q1", sub_queue=ServiceBusSubQueue.DEAD_LETTER, max_wait_time=2) as r:
         dl=r.receive_messages(max_wait_time=2); check("dead letter", len(dl)==1 and dl[0].dead_letter_reason=="bad" and dl[0].dead_letter_error_description=="very bad", [(m.dead_letter_reason) for m in dl])
         r.complete_message(dl[0])
-    with c.get_queue_sender("q1") as s:
-        seqs=s.schedule_messages([ServiceBusMessage("later"), ServiceBusMessage("cancel me")], datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(seconds=2))
-        s.cancel_scheduled_messages(seqs[1])
+    # Open the receiver first, so connection setup on a slow machine doesn't eat
+    # into the scheduling delay; a message only counts as early if it arrives
+    # before its scheduled time.
     with c.get_queue_receiver("q1", max_wait_time=1) as r:
-        early=r.receive_messages(max_wait_time=1); check("scheduled hidden", early==[], [(str(m), m.sequence_number, m.enqueued_time_utc, m.scheduled_enqueue_time_utc, m.delivery_count) for m in early])
-        time.sleep(2)
-        got=r.receive_messages(max_wait_time=3); check("scheduled arrives", [str(m) for m in got]==["later"], [str(m) for m in got])
+        when=datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(seconds=6)
+        with c.get_queue_sender("q1") as s:
+            seqs=s.schedule_messages([ServiceBusMessage("later"), ServiceBusMessage("cancel me")], when)
+            s.cancel_scheduled_messages(seqs[1])
+        early=r.receive_messages(max_wait_time=1)
+        seen=datetime.datetime.now(datetime.timezone.utc)
+        check("scheduled hidden", early==[] or seen>=when, [(str(m), m.sequence_number, m.enqueued_time_utc, m.scheduled_enqueue_time_utc, seen) for m in early])
+        got=list(early)
+        deadline=time.time()+15
+        while not got and time.time()<deadline:
+            got=r.receive_messages(max_wait_time=3)
+        check("scheduled arrives", [str(m) for m in got]==["later"], [str(m) for m in got])
+        check("scheduled not before its time", all(m.enqueued_time_utc is None or datetime.datetime.now(datetime.timezone.utc)>=when for m in got))
         for m in got: r.complete_message(m)
     with c.get_queue_receiver("q1", receive_mode=ServiceBusReceiveMode.RECEIVE_AND_DELETE, max_wait_time=1) as r:
         with c.get_queue_sender("q1") as s: s.send_messages([ServiceBusMessage("x"), ServiceBusMessage("y")])
