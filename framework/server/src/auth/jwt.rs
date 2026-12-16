@@ -10,13 +10,20 @@ use crate::util::{b64url, b64url_decode};
 use rsa::pkcs1v15::{Signature, SigningKey, VerifyingKey};
 use rsa::signature::{SignatureEncoding, Signer, Verifier};
 use rsa::traits::PublicKeyParts;
-use rsa::{RsaPrivateKey, RsaPublicKey};
+use rsa::{PrivateKey, PublicKey};
 use serde_json::{json, Value};
+
+/// The minimal big-endian bytes of a key component, as JWKs carry them.
+fn be_bytes(n: &rsa::BoxedUint) -> Vec<u8> {
+    let bytes = n.to_be_bytes();
+    let start = bytes.iter().position(|b| *b != 0).unwrap_or(bytes.len().saturating_sub(1));
+    bytes[start..].to_vec()
+}
 
 pub struct TokenIssuer {
     signing: SigningKey<sha2::Sha256>,
     verifying: VerifyingKey<sha2::Sha256>,
-    public: RsaPublicKey,
+    public: PublicKey,
     kid: String,
 }
 
@@ -50,10 +57,9 @@ impl Claims {
 
 impl TokenIssuer {
     pub fn generate() -> Self {
-        let mut rng = rand::thread_rng();
-        let private = RsaPrivateKey::new(&mut rng, 2048).expect("generate RSA signing key");
-        let public = RsaPublicKey::from(&private);
-        let kid = crate::util::b64url(&crate::util::sha256(&public.n().to_bytes_be())[..12]);
+        let private = PrivateKey::new(&mut getrandom::SysRng, 2048).expect("generate RSA signing key");
+        let public = private.to_public_key();
+        let kid = crate::util::b64url(&crate::util::sha256(&be_bytes(public.n()))[..12]);
         TokenIssuer {
             signing: SigningKey::<sha2::Sha256>::new(private),
             verifying: VerifyingKey::<sha2::Sha256>::new(public.clone()),
@@ -74,8 +80,8 @@ impl TokenIssuer {
             "alg": "RS256",
             "kid": self.kid,
             "x5t": self.kid,
-            "n": b64url(self.public.n().to_bytes_be()),
-            "e": b64url(self.public.e().to_bytes_be()),
+            "n": b64url(be_bytes(self.public.n())),
+            "e": b64url(be_bytes(self.public.e())),
             "issuer": format!("https://login.microsoftonline.com/{}/v2.0", crate::EMULATOR_TENANT_ID),
         }]})
     }

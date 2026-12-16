@@ -6,8 +6,9 @@
 //!
 //! Deliveries to emulated Azure services go through the emulator's own router,
 //! authenticated as the emulator's managed identity. Webhooks on other hosts are
-//! called over the network; plain `http://` and self-signed certificates are
-//! accepted, unlike in Azure, so local test servers work.
+//! called over the network, within the rules of [`crate::outbound`]: never a
+//! link-local or metadata address, no redirects, and certificates verified
+//! except on loopback and private networks, so local test servers work.
 
 use crate::model::Schema;
 use crate::state::{EgState, Outcome, Subscription};
@@ -15,7 +16,7 @@ use base64::Engine as _;
 use bytes::Bytes;
 use engine::InMemoryEngine;
 use serde_json::{json, Value};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use std::time::Duration;
 
 /// Event Grid's schedule between attempts; every 12 hours after the last entry.
@@ -140,13 +141,6 @@ async fn internal(engine: &InMemoryEngine, method: http::Method, url: &str, head
     emulator_server::internal::call(engine, method, url, headers, Bytes::from(body), audience).await.map(|r| r.status().as_u16())
 }
 
-fn http_client() -> &'static reqwest::Client {
-    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
-    CLIENT.get_or_init(|| {
-        reqwest::Client::builder().danger_accept_invalid_certs(true).timeout(Duration::from_secs(30)).no_proxy().build().expect("HTTP client")
-    })
-}
-
 /// POST to a webhook; emulated Azure hosts are served in-process.
 pub async fn post_webhook(engine: &InMemoryEngine, url: &str, headers: &[(&str, &str)], body: Vec<u8>) -> Result<(u16, Vec<u8>), String> {
     let parsed = url::Url::parse(url).map_err(|e| format!("'{url}' is not a valid URL: {e}"))?;
@@ -155,7 +149,10 @@ pub async fn post_webhook(engine: &InMemoryEngine, url: &str, headers: &[(&str, 
         let r = emulator_server::internal::call(engine, http::Method::POST, url, headers, Bytes::from(body), None).await?;
         return Ok((r.status().as_u16(), r.body().to_vec()));
     }
-    let mut req = http_client().post(url);
+    let target = tokio::task::spawn_blocking(move || crate::outbound::check(&parsed))
+        .await
+        .map_err(|e| e.to_string())??;
+    let mut req = crate::outbound::client(&target)?.post(url);
     for (k, v) in headers {
         req = req.header(*k, *v);
     }

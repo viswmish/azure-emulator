@@ -36,6 +36,9 @@ const SASL_OUTCOME: u64 = 0x44;
 
 /// What we accept in one frame; clients send larger messages over several.
 const OUR_MAX_FRAME: u32 = 1024 * 1024;
+/// The largest message a link accepts (announced as `max-message-size`). A
+/// message sent in many transfers is refused once it grows past this.
+const MAX_MESSAGE_SIZE: usize = 256 * 1024 * 1024;
 const LINK_CREDIT: u32 = 1000;
 const SESSION_WINDOW: u32 = 5000;
 
@@ -518,7 +521,7 @@ impl Conn {
                             Value::Null,
                             Value::Null,
                             initial_dc,
-                            Value::Ulong(256 * 1024 * 1024),
+                            Value::Ulong(MAX_MESSAGE_SIZE as u64),
                             Value::Null,
                             Value::Null,
                             props,
@@ -608,6 +611,13 @@ impl Conn {
         let refresh_session = s.incoming_window < SESSION_WINDOW / 2;
         let mut assembled = match s.partial.take() {
             Some(mut p) if p.0 == remote_handle => {
+                if p.5.len() + payload.len() > MAX_MESSAGE_SIZE {
+                    self.close_with(AmqpError::new(
+                        "amqp:link:message-size-exceeded",
+                        format!("The message is larger than the {MAX_MESSAGE_SIZE} bytes a link accepts."),
+                    ));
+                    return;
+                }
                 p.5.extend_from_slice(&payload);
                 p
             }

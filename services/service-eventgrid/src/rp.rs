@@ -95,8 +95,9 @@ fn validate_webhook(url: &str, schema: Schema) -> Result<(), String> {
     let url = url.to_string();
     let base = format!("{}://{}{}", parsed.scheme(), parsed.host_str().unwrap_or(""), parsed.port().map(|p| format!(":{p}")).unwrap_or_default());
     std::thread::spawn(move || -> Result<(), String> {
-        let client = reqwest::blocking::Client::builder().danger_accept_invalid_certs(true).no_proxy().timeout(std::time::Duration::from_secs(30)).build().map_err(|e| e.to_string())?;
         let fail = |why: String| format!("Webhook validation handshake failed for {base}. {why}");
+        let target = crate::outbound::check(&parsed).map_err(fail)?;
+        let client = crate::outbound::blocking_client(&target).map_err(|e| e.to_string())?;
         if schema == Schema::CloudEvents {
             let r = client
                 .request(reqwest::Method::OPTIONS, &url)
