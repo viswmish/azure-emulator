@@ -58,6 +58,32 @@ run.
 `GET /__admin/info` returns the endpoints, credentials and ready-made connection
 strings for every service.
 
+### Windows installer
+
+`AzureEmulatorSetup-<version>.exe` installs the emulator for the current user, with no
+administrator rights. Every push builds it in the **Windows installer** workflow (download
+it from the run's artifacts), and a `v*` tag attaches it to a GitHub release.
+
+The installer adds Start menu shortcuts to start the emulator, open the request
+console, and trust the emulator's certificate. It can also add a desktop shortcut,
+and add the emulator to your `PATH`. Uninstall it from **Settings > Apps**; the
+uninstaller asks before deleting the data folder (`%USERPROFILE%\.azure\emulator`).
+
+Silent install and uninstall:
+
+```bat
+AzureEmulatorSetup-0.1.0.exe /S
+"%LOCALAPPDATA%\Programs\Azure Emulator\uninstall.exe" /S
+```
+
+To build it yourself, from Linux or Windows, with [NSIS](https://nsis.sourceforge.io):
+
+```bash
+rustup target add x86_64-pc-windows-gnu    # Linux only; also needs mingw-w64
+cargo build --release --target x86_64-pc-windows-gnu
+makensis -DVERSION=0.1.0 -DEXE=../../target/x86_64-pc-windows-gnu/release/azure-emulator.exe installer/windows/azure-emulator.nsi
+```
+
 ## Request console
 
 Open <http://127.0.0.1:9298/__admin/console> in a browser for a Postman-style
