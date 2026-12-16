@@ -219,13 +219,62 @@ pub fn verify_eventgrid(headers: &HeaderMap, topic: &str, keys: &KeyDirectory) -
     let e = fields.get("e").copied().unwrap_or("");
     let s = b64_decode(&percent_decode(fields.get("s").copied().unwrap_or(""))).unwrap_or_default();
     let input = format!("r={r}&e={e}");
-    for entry in &entries {
+    let signed = entries.iter().any(|entry| {
         let key = b64_decode(&entry.value).unwrap_or_else(|| entry.value.as_bytes().to_vec());
-        if same_secret(&hmac_sha256(&key, input.as_bytes()), &s) {
-            return Ok(());
+        same_secret(&hmac_sha256(&key, input.as_bytes()), &s)
+    });
+    if !signed {
+        return Err(unauthorized("The request authorization token is not valid for this topic."));
+    }
+    // A valid signature is not enough: the token must not have expired, and must
+    // have been made for this topic (a key shared by several topics in a domain
+    // signs tokens for each of them).
+    let expiry = percent_decode(e);
+    match parse_eventgrid_expiry(&expiry) {
+        Some(t) if t > chrono::Utc::now() => {}
+        Some(_) => return Err(unauthorized(&format!("The request authorization token has expired (e={expiry})."))),
+        None => return Err(unauthorized(&format!("The request authorization token's expiry 'e={expiry}' is not a date and time."))),
+    }
+    let resource = percent_decode(r);
+    if !token_resource_names(&resource, topic) {
+        return Err(unauthorized(&format!("The request authorization token was made for '{resource}', not for '{topic}'.")));
+    }
+    Ok(())
+}
+
+/// The expiry of an Event Grid SAS token: the SDKs write it in the formats of
+/// Python's `str(datetime)`, .NET's en-US `DateTime.ToString()` and ISO 8601.
+/// A time without an offset is UTC.
+fn parse_eventgrid_expiry(e: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+    use chrono::{DateTime, NaiveDateTime, Utc};
+    let e = e.trim();
+    if let Ok(t) = DateTime::parse_from_rfc3339(e) {
+        return Some(t.with_timezone(&Utc));
+    }
+    for f in ["%Y-%m-%d %H:%M:%S%.f%:z", "%Y-%m-%dT%H:%M:%S%.f%:z", "%Y-%m-%d %H:%M:%S%.f%z"] {
+        if let Ok(t) = DateTime::parse_from_str(e, f) {
+            return Some(t.with_timezone(&Utc));
         }
     }
-    Err(unauthorized("The request authorization token is not valid for this topic."))
+    for f in ["%Y-%m-%d %H:%M:%S%.f", "%Y-%m-%dT%H:%M:%S%.f", "%m/%d/%Y %I:%M:%S %p", "%m/%d/%Y %H:%M:%S"] {
+        if let Ok(t) = NaiveDateTime::parse_from_str(e, f) {
+            return Some(t.and_utc());
+        }
+    }
+    None
+}
+
+/// Whether the resource URL a token was signed for names `topic`, by host
+/// (`https://<topic>.<region>.eventgrid.azure.net/...`) or by path
+/// (`https://127.0.0.1:9298/eventgrid/<topic>/...`).
+fn token_resource_names(resource: &str, topic: &str) -> bool {
+    if topic == crate::BARE_HOST_RESOURCE {
+        return true;
+    }
+    let Ok(url) = url::Url::parse(resource) else { return false };
+    let first_label = url.host_str().and_then(|h| h.split('.').next()).unwrap_or("");
+    first_label.eq_ignore_ascii_case(topic)
+        || url.path_segments().is_some_and(|mut segs| segs.any(|s| s.eq_ignore_ascii_case(topic)))
 }
 
 #[cfg(test)]
@@ -239,4 +288,39 @@ mod tests {
         assert_eq!(cosmos_resource("/dbs/db1/colls/c1/docs"), ("docs".into(), "dbs/db1/colls/c1".into()));
         assert_eq!(cosmos_resource("/"), ("".into(), "".into()));
     }
+
+    #[test]
+    fn eventgrid_token_expiry_formats() {
+        for e in ["2099-01-01 00:00:00", "2099-01-01 00:00:00.123456+00:00", "2099-01-01T00:00:00Z", "1/1/2099 12:00:00 AM", "01/01/2099 13:00:00"] {
+            assert!(parse_eventgrid_expiry(e).is_some_and(|t| t > chrono::Utc::now()), "{e}");
+        }
+        assert!(parse_eventgrid_expiry("tomorrow").is_none());
+    }
+
+    fn eg_token(resource: &str, expiry: &str, key: &[u8]) -> HeaderMap {
+        let enc = |s: &str| crate::util::percent_encode(s);
+        let unsigned = format!("r={}&e={}", enc(resource), enc(expiry));
+        let sig = enc(&b64(hmac_sha256(key, unsigned.as_bytes())));
+        let mut h = HeaderMap::new();
+        h.insert("aeg-sas-token", format!("{unsigned}&s={sig}").parse().unwrap());
+        h
+    }
+
+    #[test]
+    fn eventgrid_tokens_expire_and_are_bound_to_their_topic() {
+        let key = b"0123456789abcdef0123456789abcdef";
+        let mut keys = KeyDirectory::default();
+        for topic in ["t1", "t2"] {
+            keys.add(KeyKind::EventGrid, topic, KeyEntry { name: "key1".into(), value: b64(key), read_only: false, rights: vec![], scope: None });
+        }
+        let url = "https://t1.eastus-1.eventgrid.azure.net/api/events?apiVersion=2018-01-01";
+        assert!(verify_eventgrid(&eg_token(url, "2099-01-01 00:00:00", key), "t1", &keys).is_ok());
+        assert!(verify_eventgrid(&eg_token("https://127.0.0.1:9298/eventgrid/t1/api/events", "2099-01-01 00:00:00", key), "t1", &keys).is_ok());
+        let expired = verify_eventgrid(&eg_token(url, "2020-01-01 00:00:00", key), "t1", &keys).unwrap_err();
+        assert!(expired.message.contains("expired"), "{}", expired.message);
+        let other = verify_eventgrid(&eg_token(url, "2099-01-01 00:00:00", key), "t2", &keys).unwrap_err();
+        assert!(other.message.contains("made for"), "{}", other.message);
+        assert!(verify_eventgrid(&eg_token(url, "2099-01-01 00:00:00", b"wrong key wrong key wrong key!!!"), "t1", &keys).is_err());
+    }
+
 }

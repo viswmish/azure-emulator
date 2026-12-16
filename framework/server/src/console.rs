@@ -211,6 +211,7 @@ pub async fn relay(router: &MultiServiceRouter, spec: &Value) -> Result<Value, S
         role,
         scheme: if url.scheme() == "http" { "http" } else { "https" },
         tunnel_authority: if routing::is_bare_host(&host) { None } else { Some(authority.clone()) },
+        peer: None,
     };
     let started = std::time::Instant::now();
     // Boxed: the admin route that called this is itself reached through `dispatch`.

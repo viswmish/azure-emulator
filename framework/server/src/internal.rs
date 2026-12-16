@@ -96,6 +96,7 @@ pub async fn call(
         role: ListenerRole::Main,
         scheme: if parsed.scheme() == "http" { "http" } else { "https" },
         tunnel_authority: if crate::routing::is_bare_host(&host) { None } else { Some(authority) },
+        peer: None,
     };
     Ok(router.dispatch(req, &conn).await)
 }

@@ -38,6 +38,10 @@ pub struct SasGrant {
     pub table_name: Option<String>,
     pub table_range: [Option<String>; 4],
     pub version: String,
+    /// `sip`: the client address or IPv4 range (`a-b`) the SAS may be used from.
+    pub ip_range: Option<String>,
+    /// `spr`: `https`, or `https,http` (also the default).
+    pub protocol: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -69,6 +73,39 @@ impl SasGrant {
 
     pub fn allows_resource_type(&self, letter: char) -> bool {
         self.kind != SasKind::Account || self.resource_types.contains(letter)
+    }
+}
+
+impl SasGrant {
+    /// Check `spr` and `sip` against how the request arrived. `scheme` is `http`
+    /// or `https`; `peer` is the client's address (`None` for in-process calls,
+    /// which have no network address to restrict).
+    pub fn check_restrictions(&self, scheme: &str, peer: Option<std::net::IpAddr>) -> Result<(), AuthFailure> {
+        if let Some(spr) = &self.protocol {
+            let allowed: Vec<String> = spr.split(',').map(|p| p.trim().to_ascii_lowercase()).collect();
+            if !allowed.iter().any(|p| p == scheme) {
+                return Err(storage_auth_failed(&format!("This request is not authorized to perform this operation using this protocol ({scheme}; the SAS allows {spr}).")));
+            }
+        }
+        if let (Some(sip), Some(peer)) = (&self.ip_range, peer) {
+            if !ip_in_range(peer, sip) {
+                return Err(storage_auth_failed(&format!("This request is not authorized to perform this operation from source IP {peer} (the SAS allows {sip}).")));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Whether `ip` is the address `range` names, or lies within an IPv4 range `a-b`.
+fn ip_in_range(ip: std::net::IpAddr, range: &str) -> bool {
+    use std::net::IpAddr;
+    let ip = ip.to_canonical();
+    match range.split_once('-') {
+        None => range.trim().parse::<IpAddr>().is_ok_and(|r| r.to_canonical() == ip),
+        Some((lo, hi)) => match (ip, lo.trim().parse::<std::net::Ipv4Addr>(), hi.trim().parse::<std::net::Ipv4Addr>()) {
+            (IpAddr::V4(ip), Ok(lo), Ok(hi)) => (u32::from(lo)..=u32::from(hi)).contains(&u32::from(ip)),
+            _ => false,
+        },
     }
 }
 
@@ -297,8 +334,14 @@ pub fn verify_sas(
         table_name: q.get("tn").cloned(),
         table_range: [q.get("spk").cloned(), q.get("srk").cloned(), q.get("epk").cloned(), q.get("erk").cloned()],
         version: g("sv"),
+        ip_range: q.get("sip").cloned().filter(|s| !s.is_empty()),
+        protocol: q.get("spr").cloned().filter(|s| !s.is_empty()),
         ..Default::default()
     };
+    // Azure requires an expiry, unless a stored access policy (`si`) supplies one.
+    if grant.expiry.as_deref().unwrap_or("").is_empty() && grant.identifier.is_none() {
+        return Err(storage_auth_failed("Signed expiry time (se) is mandatory unless the SAS names a stored access policy (si)."));
+    }
 
     let account_keys: Vec<Vec<u8>> = keys
         .keys(KeyKind::Storage, &account)
@@ -531,5 +574,42 @@ mod tests {
         };
         let grant = verify_sas(&req, "/c", &keys, b"root").unwrap();
         assert!(grant.allows('r') && !grant.allows('w'));
+        // spr=https: refused over plain HTTP.
+        assert!(grant.check_restrictions("https", None).is_ok());
+        assert!(grant.check_restrictions("http", None).is_err());
+    }
+
+    #[test]
+    fn account_sas_without_expiry_is_refused() {
+        let mut keys = KeyDirectory::default();
+        register_well_known(&mut keys);
+        let sts = "devstoreaccount1\nrl\nb\nsco\n\n\n\n\n2025-01-05\n\n";
+        let query = format!("sv=2025-01-05&ss=b&srt=sco&sp=rl&sig={}", crate::util::percent_encode(&sign(sts)));
+        let headers = HeaderMap::new();
+        let req = StorageRequest {
+            key: RouteKey::Blob,
+            method: &Method::GET,
+            raw_path: "/c",
+            raw_query: Some(&query),
+            headers: &headers,
+            route_account: Some("devstoreaccount1"),
+        };
+        let err = verify_sas(&req, "/c", &keys, b"root").unwrap_err();
+        assert!(err.message.contains("mandatory"), "{}", err.message);
+    }
+
+    #[test]
+    fn sas_ip_ranges() {
+        let grant = |sip: &str| SasGrant { ip_range: Some(sip.into()), ..Default::default() };
+        let ip = |s: &str| Some(s.parse::<std::net::IpAddr>().unwrap());
+        assert!(grant("127.0.0.1").check_restrictions("https", ip("127.0.0.1")).is_ok());
+        assert!(grant("127.0.0.1").check_restrictions("https", ip("::ffff:127.0.0.1")).is_ok());
+        assert!(grant("127.0.0.1").check_restrictions("https", ip("10.0.0.1")).is_err());
+        assert!(grant("10.0.0.0-10.0.0.255").check_restrictions("https", ip("10.0.0.77")).is_ok());
+        assert!(grant("10.0.0.0-10.0.0.255").check_restrictions("https", ip("10.0.1.0")).is_err());
+        // In-process requests have no address to check.
+        assert!(grant("10.0.0.1").check_restrictions("https", None).is_ok());
+        let both = SasGrant { protocol: Some("https,http".into()), ..Default::default() };
+        assert!(both.check_restrictions("http", None).is_ok());
     }
 }

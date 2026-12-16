@@ -1063,6 +1063,7 @@ fn parse_http(content: &str, mime_headers: &str, outer: &ServiceRequest, _accoun
         origin: outer.origin.clone(),
         identity: outer.identity.clone(),
         request_id: outer.request_id.clone(),
+        peer: outer.peer,
     };
     Ok(SubRequest { content_id, req })
 }

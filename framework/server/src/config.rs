@@ -104,6 +104,25 @@ pub struct Settings {
     pub warnings: Vec<String>,
 }
 
+/// The warning printed when the emulator listens beyond this machine.
+///
+/// Authentication checks that requests carry valid credentials, the way Azure
+/// does; it is not access control. Anyone who can reach the port can get a token
+/// from the managed-identity endpoint or the request console, and the storage,
+/// Cosmos DB and Service Bus development keys are published.
+pub fn exposure_warning(bind: IpAddr, authentication: bool) -> Option<String> {
+    if bind.is_loopback() {
+        return None;
+    }
+    Some(format!(
+        "listening on {bind}, not only on this machine: anyone who can reach the port can read and change every emulated \
+         resource, Key Vault secrets included. Authentication (now {}) does not prevent that: the managed-identity endpoint \
+         and the request console issue tokens to any caller, and the development keys are public. Bind to 127.0.0.1 unless \
+         the network is yours alone (inside a container, publish the port to 127.0.0.1 only).",
+        if authentication { "on" } else { "off" }
+    ))
+}
+
 pub fn resolve(options: &crate::cli::RunOptions) -> Settings {
     let (file, file_warning) = load_file();
     let mut warnings: Vec<String> = file_warning.into_iter().collect();
@@ -127,13 +146,29 @@ pub fn resolve(options: &crate::cli::RunOptions) -> Settings {
     warnings.extend(w);
     // Telemetry: off from any source wins.
     let telemetry = ![options.telemetry, env_telemetry, file.telemetry.enabled].contains(&Some(false));
+    let bind = options.bind_address.or(env_bind).or(file.server.bind).unwrap_or(IpAddr::from([127, 0, 0, 1]));
+    let authentication = options.authentication.or(file.server.auth).unwrap_or(true);
+    warnings.extend(exposure_warning(bind, authentication));
     Settings {
-        bind: options.bind_address.or(env_bind).or(file.server.bind).unwrap_or(IpAddr::from([127, 0, 0, 1])),
+        bind,
         port: options.port.or(env_port).or(file.server.port).unwrap_or(crate::DEFAULT_DATA_PORT),
-        authentication: options.authentication.or(file.server.auth).unwrap_or(true),
+        authentication,
         telemetry,
         compat_ports: options.compat_ports.or(env_compat).or(file.server.compat_ports).unwrap_or(true),
         idle_timeout: options.idle_timeout,
         warnings,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn warns_when_exposed() {
+        assert!(exposure_warning("127.0.0.1".parse().unwrap(), true).is_none());
+        assert!(exposure_warning("::1".parse().unwrap(), true).is_none());
+        assert!(exposure_warning("0.0.0.0".parse().unwrap(), true).unwrap().contains("0.0.0.0"));
+        assert!(exposure_warning("192.168.1.5".parse().unwrap(), false).is_some());
     }
 }
